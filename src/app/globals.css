@@ -64,3 +64,28 @@ body {
     ),
     linear-gradient(90deg, rgba(245, 197, 24, 0.12) 1px, transparent 1px);
 }
+
+@keyframes price-book-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.price-book-reveal > * {
+  animation: price-book-reveal 0.4s ease both;
+}
+
+.price-book-reveal > *:nth-child(1) { animation-delay: 0.02s; }
+.price-book-reveal > *:nth-child(2) { animation-delay: 0.05s; }
+.price-book-reveal > *:nth-child(3) { animation-delay: 0.08s; }
+.price-book-reveal > *:nth-child(4) { animation-delay: 0.11s; }
+.price-book-reveal > *:nth-child(5) { animation-delay: 0.14s; }
+.price-book-reveal > *:nth-child(6) { animation-delay: 0.17s; }
+.price-book-reveal > *:nth-child(7) { animation-delay: 0.2s; }
+.price-book-reveal > *:nth-child(8) { animation-delay: 0.23s; }
+.price-book-reveal > *:nth-child(n + 9) { animation-delay: 0.26s; }

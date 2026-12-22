@@ -27,7 +27,6 @@ export default function PriceBookPage() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [savingItems, setSavingItems] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [lastSource, setLastSource] = useState<string | null>(null);
@@ -38,7 +37,8 @@ export default function PriceBookPage() {
   const [quoteTemplateDraft, setQuoteTemplateDraft] = useState("");
   const [editingTemplate, setEditingTemplate] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
-  const [inviteQuote, setInviteQuote] = useState(false);
+  const [listReveal, setListReveal] = useState(0);
+  const [generatingExample, setGeneratingExample] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<PriceItem | null>(null);
   const [openMenuIndex, setOpenMenuIndex] = useState<number | null>(null);
@@ -286,11 +286,7 @@ export default function PriceBookPage() {
     setWarnings(data.warnings ?? []);
     setEditingIndex(null);
     setDraft(null);
-    setInviteQuote(true);
-    setMessage(
-      data.message ||
-        `Price book updated. Quinsta now understands ${data.items.length} lines. Run an example quote with the new rules.`,
-    );
+    setListReveal((current) => current + 1);
   }
 
   async function readJson(response: Response) {
@@ -314,10 +310,8 @@ export default function PriceBookPage() {
     const files = Array.from(fileList);
     if (files.length === 0) return;
     setUploading(true);
-    setMessage(null);
     setError(null);
     setWarnings([]);
-    setInviteQuote(false);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 40000);
     try {
@@ -358,10 +352,8 @@ export default function PriceBookPage() {
     const url = driveUrl.trim();
     if (!url) return;
     setUploading(true);
-    setMessage(null);
     setError(null);
     setWarnings([]);
-    setInviteQuote(false);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 40000);
     try {
@@ -394,6 +386,42 @@ export default function PriceBookPage() {
     } finally {
       clearTimeout(timeout);
       setUploading(false);
+    }
+  }
+
+  async function generateExampleQuote() {
+    setGeneratingExample(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/price-book/example-quote", {
+        method: "POST",
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(data?.error || "Could not generate the example quote.");
+      }
+      const blob = await response.blob();
+      const header = response.headers.get("Content-Disposition") || "";
+      const named = header.match(/filename="([^"]+)"/);
+      const fileName = named?.[1] || "example-quote.pdf";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not generate the example quote.",
+      );
+    } finally {
+      setGeneratingExample(false);
     }
   }
 
@@ -658,26 +686,8 @@ export default function PriceBookPage() {
                     Add link
                   </button>
                 </div>
-                {uploading ? (
-                  <div className="flex items-center gap-2 text-sm text-base-content/75">
-                    <span className="loading loading-spinner loading-sm text-primary" />
-                    Reading files and updating What Quinsta understood…
-                  </div>
-                ) : null}
               </div>
 
-              {message && (
-                <div className="alert alert-success text-sm">
-                  <div className="space-y-2">
-                    <span>{message}</span>
-                    {inviteQuote ? (
-                      <a className="link link-primary" href="/quote">
-                        Run an example quote
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-              )}
               {warnings.length > 0 && (
                 <div className="alert alert-warning text-sm">
                   <span>{warnings.join(" ")}</span>
@@ -701,6 +711,18 @@ export default function PriceBookPage() {
                   )}
                   <button
                     type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={uploading || generatingExample || items.length === 0}
+                    onClick={() => void generateExampleQuote()}
+                  >
+                    {generatingExample ? (
+                      <span className="loading loading-spinner loading-xs" />
+                    ) : (
+                      "Generate example quote"
+                    )}
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-primary btn-sm"
                     disabled={savingItems || editingIndex !== null}
                     onClick={startAddItem}
@@ -709,13 +731,13 @@ export default function PriceBookPage() {
                   </button>
                 </div>
               </div>
-              <div className="mt-4 space-y-3">
-                {uploading ? (
-                  <div className="flex items-center gap-2 py-6 text-sm text-base-content/75">
-                    <span className="loading loading-spinner loading-md text-primary" />
-                    Updating prices from the new files…
-                  </div>
-                ) : null}
+              <div className="relative mt-4 min-h-40">
+                <div
+                  key={listReveal}
+                  className={`space-y-3 ${
+                    uploading ? "pointer-events-none blur-sm" : ""
+                  } ${listReveal > 0 && !uploading ? "price-book-reveal" : ""}`}
+                >
                 {editingIndex === -1 && draft ? (
                   <div className="rounded-xl border border-primary/40 p-4">
                     <div className="grid gap-3">
@@ -978,6 +1000,15 @@ export default function PriceBookPage() {
                     </div>
                   );
                 })}
+                </div>
+                {uploading ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                    <span className="loading loading-spinner loading-lg text-primary" />
+                    <p className="text-sm font-medium text-base-content">
+                      Updating price book
+                    </p>
+                  </div>
+                ) : null}
               </div>
             </section>
           </div>
