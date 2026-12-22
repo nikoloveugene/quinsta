@@ -141,6 +141,25 @@ export function QuoteConversation({
     );
   }
 
+  function SendIcon() {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-4 w-4"
+        aria-hidden="true"
+      >
+        <path d="M22 2 11 13" />
+        <path d="M22 2 15 22l-4-9-9-4z" />
+      </svg>
+    );
+  }
+
   const showContact =
     (status === "need_contact" || status === "cannot_price") &&
     !quote &&
@@ -224,10 +243,10 @@ export function QuoteConversation({
       )}
 
       {status === "ask" && !quote && (
-        <form className="space-y-2 border-t border-base-300 pt-3" onSubmit={onSend}>
+        <form className="border-t border-base-300 pt-3" onSubmit={onSend}>
           <div className="relative">
             <textarea
-              className="textarea textarea-bordered min-h-24 w-full resize-y pb-10"
+              className="textarea textarea-bordered min-h-24 w-full resize-y pb-10 pr-12"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Describe the job, or answer the question above."
@@ -236,23 +255,24 @@ export function QuoteConversation({
             />
             <button
               type="button"
-              className="btn btn-ghost btn-xs absolute bottom-2 right-2 text-base-content/70"
+              className="btn btn-ghost btn-xs absolute bottom-2 left-2 text-base-content/70"
               onClick={pasteJobExample}
             >
               Paste example
             </button>
+            <button
+              type="submit"
+              className="btn btn-ghost btn-xs btn-square absolute bottom-2 right-2 text-base-content/70"
+              disabled={loading || !draft.trim()}
+              aria-label="Send"
+            >
+              {loading ? (
+                <span className="loading loading-spinner loading-xs" />
+              ) : (
+                <SendIcon />
+              )}
+            </button>
           </div>
-          <button
-            type="submit"
-            className="btn btn-primary w-full"
-            disabled={loading || !draft.trim()}
-          >
-            {loading ? (
-              <span className="loading loading-spinner loading-sm" />
-            ) : (
-              "Send"
-            )}
-          </button>
         </form>
       )}
 
