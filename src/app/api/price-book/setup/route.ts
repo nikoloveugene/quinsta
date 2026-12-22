@@ -70,7 +70,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Add owner instructions, a quote example, and pricing source files first.",
+            "Add pricing source files, a quote template, and owner instructions first.",
           setup,
         },
         { status: 400 },

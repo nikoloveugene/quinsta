@@ -5,24 +5,13 @@ import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { money } from "@/lib/format";
 import type { OwnerSetupState, OwnerSetupStep } from "@/lib/owner-setup";
+import { DEFAULT_SETTINGS } from "@/lib/seed";
 import type { PriceItem } from "@/lib/types";
 
-const STEPS: { id: OwnerSetupStep; title: string; next: string }[] = [
-  {
-    id: "instructions",
-    title: "Owner instructions",
-    next: "How Quinsta should build quotes",
-  },
-  {
-    id: "quote",
-    title: "Quote example",
-    next: "The quote you send today",
-  },
-  {
-    id: "files",
-    title: "Pricing source files",
-    next: "Your price list or shop files",
-  },
+const STEPS: { id: Exclude<OwnerSetupStep, "generate">; title: string }[] = [
+  { id: "files", title: "Pricing source files" },
+  { id: "quote", title: "Quote template" },
+  { id: "instructions", title: "Owner instructions" },
 ];
 
 function stepDone(setup: OwnerSetupState, id: OwnerSetupStep): boolean {
@@ -31,14 +20,29 @@ function stepDone(setup: OwnerSetupState, id: OwnerSetupStep): boolean {
   return setup.filesReady;
 }
 
+function firstOpenStep(
+  setup: OwnerSetupState | undefined,
+): Exclude<OwnerSetupStep, "generate"> {
+  if (!setup || setup.currentStep === "generate" || !setup.currentStep) {
+    return "files";
+  }
+  return setup.currentStep;
+}
+
+function defaultInstructions(value: string | undefined): string {
+  return value?.trim() ? value : DEFAULT_SETTINGS.instructions;
+}
+
 export function OwnerSetup({
   initialSetup,
   initialItems = [],
   initialModelAvailable = false,
+  initialInstructions,
 }: {
   initialSetup?: OwnerSetupState;
   initialItems?: PriceItem[];
   initialModelAvailable?: boolean;
+  initialInstructions?: string;
 }) {
   const router = useRouter();
   const [setup, setSetup] = useState<OwnerSetupState | null>(
@@ -54,7 +58,12 @@ export function OwnerSetup({
         ? "guide"
         : "welcome",
   );
-  const [instructions, setInstructions] = useState("");
+  const [activeStep, setActiveStep] = useState<
+    Exclude<OwnerSetupStep, "generate">
+  >(firstOpenStep(initialSetup));
+  const [instructions, setInstructions] = useState(
+    defaultInstructions(initialInstructions || initialSetup?.instructions),
+  );
   const [saving, setSaving] = useState(false);
   const [uploadingQuote, setUploadingQuote] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -74,6 +83,7 @@ export function OwnerSetup({
         items?: PriceItem[];
         modelAvailable?: boolean;
         setup?: OwnerSetupState;
+        settings?: { instructions?: string };
         error?: string;
       };
       if (!response.ok || !data.setup) {
@@ -82,6 +92,9 @@ export function OwnerSetup({
       setSetup(data.setup);
       setItems(data.items ?? []);
       setModelAvailable(Boolean(data.modelAvailable));
+      setInstructions(
+        defaultInstructions(data.setup.instructions || data.settings?.instructions),
+      );
       if (data.setup.complete) {
         setPhase("ready");
       } else if (data.setup.welcomeSeen) {
@@ -124,6 +137,7 @@ export function OwnerSetup({
     setError(null);
     try {
       await postSetup({ action: "welcome" });
+      setActiveStep("files");
       setPhase("guide");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not continue.");
@@ -132,11 +146,37 @@ export function OwnerSetup({
     }
   }
 
-  async function saveInstructions() {
+  async function generateList() {
+    setGenerating(true);
+    setError(null);
+    try {
+      const data = await postSetup({ action: "generate" });
+      setItems(data.items ?? []);
+      setPhase("ready");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not generate the price book.",
+      );
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function maybeGenerate(next: OwnerSetupState | null | undefined) {
+    if (next?.instructionsReady && next.quoteReady && next.filesReady) {
+      await generateList();
+    }
+  }
+
+  async function saveInstructionsAndContinue() {
     setSaving(true);
     setError(null);
     try {
-      await postSetup({ action: "instructions", instructions });
+      const data = await postSetup({
+        action: "instructions",
+        instructions: defaultInstructions(instructions),
+      });
+      await maybeGenerate(data.setup);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save instructions.");
     } finally {
@@ -189,20 +229,11 @@ export function OwnerSetup({
     }
   }
 
-  async function generateList() {
-    setGenerating(true);
-    setError(null);
-    try {
-      const data = await postSetup({ action: "generate" });
-      setItems(data.items ?? []);
-      setPhase("ready");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not generate the price book.",
-      );
-    } finally {
-      setGenerating(false);
-    }
+  async function refreshSetup() {
+    const refreshed = await fetch("/api/price-book", { cache: "no-store" });
+    const next = (await refreshed.json()) as { setup?: OwnerSetupState };
+    if (next.setup) setSetup(next.setup);
+    return next.setup;
   }
 
   async function uploadFiles(fileList: FileList | File[]) {
@@ -219,12 +250,7 @@ export function OwnerSetup({
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Upload failed.");
-      const refreshed = await fetch("/api/price-book", { cache: "no-store" });
-      const next = (await refreshed.json()) as { setup?: OwnerSetupState };
-      if (next.setup) setSetup(next.setup);
-      if (next.setup?.instructionsReady && next.setup.quoteReady && next.setup.filesReady) {
-        await generateList();
-      }
+      await maybeGenerate(await refreshSetup());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -247,12 +273,7 @@ export function OwnerSetup({
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(data.error || "Could not read that link.");
       setFileUrl("");
-      const refreshed = await fetch("/api/price-book", { cache: "no-store" });
-      const next = (await refreshed.json()) as { setup?: OwnerSetupState };
-      if (next.setup) setSetup(next.setup);
-      if (next.setup?.instructionsReady && next.setup.quoteReady && next.setup.filesReady) {
-        await generateList();
-      }
+      await maybeGenerate(await refreshSetup());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read that link.");
     } finally {
@@ -260,7 +281,11 @@ export function OwnerSetup({
     }
   }
 
-  const current = setup?.currentStep ?? "instructions";
+  function goNext() {
+    if (activeStep === "files") setActiveStep("quote");
+    else if (activeStep === "quote") setActiveStep("instructions");
+    else void saveInstructionsAndContinue();
+  }
 
   return (
     <div className="min-h-screen">
@@ -291,12 +316,12 @@ export function OwnerSetup({
                 </h1>
                 <p className="mt-4 max-w-xl text-base text-base-content/75">
                   Three short steps. Add only the materials you already use to
-                  quote jobs. Quinsta will not ask for anything else yet.
+                  quote jobs. You can move between steps at any time.
                 </p>
                 <ol className="mt-8 space-y-3 text-sm text-base-content/80">
-                  <li>1. Owner instructions</li>
-                  <li>2. A quote example</li>
-                  <li>3. Pricing source files</li>
+                  <li>1. Pricing source files</li>
+                  <li>2. Quote template</li>
+                  <li>3. Owner instructions</li>
                 </ol>
                 <button
                   type="button"
@@ -320,72 +345,108 @@ export function OwnerSetup({
                     Set up your price book
                   </h1>
                   <p className="mt-2 text-sm text-base-content/70 sm:text-base">
-                    Stay on this step until it is saved. Done steps stay marked.
-                    The next step waits.
+                    Open any step. Done stays marked. Next moves forward when
+                    you are ready.
                   </p>
                 </div>
 
                 <ol className="grid gap-2 sm:grid-cols-3">
                   {STEPS.map((step, index) => {
                     const done = stepDone(setup, step.id);
-                    const active = current === step.id || (current === "generate" && step.id === "files" && generating);
+                    const active = activeStep === step.id;
                     return (
-                      <li
-                        key={step.id}
-                        className={`rounded-2xl border px-3 py-3 transition-colors duration-300 ${
-                          active
-                            ? "border-primary bg-primary/10"
-                            : done
-                              ? "border-base-300 bg-base-100/60"
-                              : "border-base-300/70 bg-base-100/30"
-                        }`}
-                      >
-                        <p className="text-xs uppercase tracking-wide text-base-content/55">
-                          {done ? "Done" : active ? "Now" : "Next"}
-                        </p>
-                        <p className="mt-1 font-medium">
-                          {index + 1}. {step.title}
-                        </p>
+                      <li key={step.id}>
+                        <button
+                          type="button"
+                          className={`w-full rounded-2xl border px-3 py-3 text-left transition-colors duration-300 ${
+                            active
+                              ? "border-primary bg-primary/10"
+                              : done
+                                ? "border-base-300 bg-base-100/60"
+                                : "border-base-300/70 bg-base-100/30"
+                          }`}
+                          onClick={() => setActiveStep(step.id)}
+                        >
+                          <p className="text-xs uppercase tracking-wide text-base-content/55">
+                            {done ? "Done" : active ? "Now" : "Open"}
+                          </p>
+                          <p className="mt-1 font-medium">
+                            {index + 1}. {step.title}
+                          </p>
+                        </button>
                       </li>
                     );
                   })}
                 </ol>
 
-                <div key={current} className="setup-panel rounded-3xl border border-base-300/80 bg-base-100/70 p-5 backdrop-blur sm:p-8">
-                  {current === "instructions" ? (
+                <div
+                  key={activeStep}
+                  className="setup-panel rounded-3xl border border-base-300/80 bg-base-100/70 p-5 backdrop-blur sm:p-8"
+                >
+                  {activeStep === "files" ? (
                     <div className="space-y-4">
                       <h2 className="font-display text-xl font-semibold">
-                        Owner instructions
+                        Pricing source files
                       </h2>
                       <p className="text-sm text-base-content/75">
-                        Tell Quinsta what to include, what to leave out, and when
-                        to refuse a firm number.
+                        Add Excel, PDF, a photo, or a Google Drive link. A price
+                        list is enough to start.
                       </p>
-                      <textarea
-                        className="textarea textarea-bordered min-h-40 w-full text-sm"
-                        value={instructions}
-                        onChange={(event) => setInstructions(event.target.value)}
-                        placeholder="Example: Do not invent prices. If a quantity is missing, ask for it. Never discount labor. Refuse a firm number when the job needs a site visit."
+                      {setup.fileNames.length > 0 ? (
+                        <p className="text-sm text-base-content/80">
+                          Added: {setup.fileNames.join(", ")}
+                        </p>
+                      ) : null}
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        className="hidden"
+                        multiple
+                        accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
+                        onChange={(event) => {
+                          if (event.target.files?.length) {
+                            void uploadFiles(event.target.files);
+                          }
+                        }}
                       />
                       <button
                         type="button"
                         className="btn btn-primary w-full sm:w-auto"
-                        disabled={saving || !instructions.trim()}
-                        onClick={() => void saveInstructions()}
+                        disabled={uploadingFiles || generating}
+                        onClick={() => fileInputRef.current?.click()}
                       >
-                        {saving ? (
+                        {uploadingFiles || generating ? (
                           <span className="loading loading-spinner loading-sm" />
                         ) : (
-                          "Save and continue"
+                          "Choose files"
                         )}
                       </button>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <input
+                          className="input input-bordered w-full"
+                          value={fileUrl}
+                          onChange={(event) => setFileUrl(event.target.value)}
+                          placeholder="Or paste a Google Doc, Sheet, or Drive link"
+                          disabled={uploadingFiles || generating}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary sm:w-auto"
+                          disabled={
+                            uploadingFiles || generating || !fileUrl.trim()
+                          }
+                          onClick={() => void addFileLink()}
+                        >
+                          Add link
+                        </button>
+                      </div>
                     </div>
                   ) : null}
 
-                  {current === "quote" ? (
+                  {activeStep === "quote" ? (
                     <div className="space-y-4">
                       <h2 className="font-display text-xl font-semibold">
-                        Quote example
+                        Quote template
                       </h2>
                       <p className="text-sm text-base-content/75">
                         Upload the quote you send today. Later quotes follow that
@@ -395,6 +456,11 @@ export function OwnerSetup({
                         <p className="text-sm text-base-content/70">
                           No model key is set. The file can still be saved, and
                           the page will say if AI did not analyze the formatting.
+                        </p>
+                      ) : null}
+                      {setup.quoteTemplateSource ? (
+                        <p className="text-sm text-base-content/80">
+                          Added: {setup.quoteTemplateSource}
                         </p>
                       ) : null}
                       <input
@@ -439,64 +505,46 @@ export function OwnerSetup({
                     </div>
                   ) : null}
 
-                  {current === "files" || current === "generate" ? (
+                  {activeStep === "instructions" ? (
                     <div className="space-y-4">
                       <h2 className="font-display text-xl font-semibold">
-                        Pricing source files
+                        Owner instructions
                       </h2>
                       <p className="text-sm text-base-content/75">
-                        Add Excel, PDF, a photo, or a Google Drive link. A price
-                        list is enough to start.
+                        These core instructions are already filled in. Edit them
+                        if your shop quotes differently.
                       </p>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        className="hidden"
-                        multiple
-                        accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
-                        onChange={(event) => {
-                          if (event.target.files?.length) {
-                            void uploadFiles(event.target.files);
-                          }
-                        }}
+                      <textarea
+                        className="textarea textarea-bordered min-h-40 w-full text-sm"
+                        value={instructions}
+                        onChange={(event) => setInstructions(event.target.value)}
                       />
-                      <button
-                        type="button"
-                        className="btn btn-primary w-full sm:w-auto"
-                        disabled={uploadingFiles || generating}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {uploadingFiles || generating ? (
-                          <span className="loading loading-spinner loading-sm" />
-                        ) : (
-                          "Choose files"
-                        )}
-                      </button>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          className="input input-bordered w-full"
-                          value={fileUrl}
-                          onChange={(event) => setFileUrl(event.target.value)}
-                          placeholder="Or paste a Google Doc, Sheet, or Drive link"
-                          disabled={uploadingFiles || generating}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary sm:w-auto"
-                          disabled={
-                            uploadingFiles || generating || !fileUrl.trim()
-                          }
-                          onClick={() => void addFileLink()}
-                        >
-                          Add link
-                        </button>
-                      </div>
-                      {generating ? (
-                        <p className="text-sm text-base-content/75">
-                          Building your price book list…
-                        </p>
-                      ) : null}
+                      <p className="text-sm text-base-content/70">
+                        Next saves these instructions. If the files and quote
+                        template are already in, Quinsta then builds the price
+                        book list.
+                      </p>
                     </div>
+                  ) : null}
+
+                  <div className="mt-6">
+                    <button
+                      type="button"
+                      className="btn btn-primary w-full sm:w-auto"
+                      disabled={saving || generating}
+                      onClick={goNext}
+                    >
+                      {saving || generating ? (
+                        <span className="loading loading-spinner loading-sm" />
+                      ) : (
+                        "Next"
+                      )}
+                    </button>
+                  </div>
+                  {generating ? (
+                    <p className="mt-3 text-sm text-base-content/75">
+                      Building your price book list…
+                    </p>
                   ) : null}
                 </div>
               </section>

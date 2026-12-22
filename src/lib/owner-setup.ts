@@ -11,6 +11,7 @@ export type OwnerSetupState = {
   currentStep: OwnerSetupStep | null;
   quoteTemplateSource: string;
   fileNames: string[];
+  instructions: string;
 };
 
 export function ownerPriceSources(
@@ -43,9 +44,9 @@ export function ownerSetupState(store: StoreShape): OwnerSetupState {
   const filesReady = ownerFilesReady(store);
   let currentStep: OwnerSetupStep | null = null;
   if (!complete) {
-    if (!instructionsReady) currentStep = "instructions";
+    if (!filesReady) currentStep = "files";
     else if (!quoteReady) currentStep = "quote";
-    else if (!filesReady) currentStep = "files";
+    else if (!instructionsReady) currentStep = "instructions";
     else currentStep = "generate";
   }
   return {
@@ -59,5 +60,6 @@ export function ownerSetupState(store: StoreShape): OwnerSetupState {
     fileNames: ownerPriceSources(store.priceBookSources).map(
       (source) => source.name,
     ),
+    instructions: store.settings.instructions || "",
   };
 }

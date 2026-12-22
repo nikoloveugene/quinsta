@@ -5,6 +5,7 @@ import { money } from "@/lib/format";
 import { modelKeyAvailable } from "@/lib/model-provider";
 import { isOwnerSetupComplete, ownerSetupState } from "@/lib/owner-setup";
 import { pageViewerDenied } from "@/lib/require-viewer";
+import { DEFAULT_SETTINGS } from "@/lib/seed";
 import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,9 @@ export default async function AdminHomePage() {
         initialSetup={ownerSetupState(store)}
         initialItems={store.priceBook}
         initialModelAvailable={modelKeyAvailable()}
+        initialInstructions={
+          store.settings.instructions.trim() || DEFAULT_SETTINGS.instructions
+        }
       />
     );
   }
