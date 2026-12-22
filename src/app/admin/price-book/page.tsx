@@ -8,6 +8,7 @@ import {
 } from "@/components/PriceBookClarifyChat";
 import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
+import { readApiJson } from "@/lib/read-api-json";
 import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 
 function quoteTemplateStatus(raw: string | undefined): {
@@ -343,7 +344,16 @@ export default function PriceBookPage() {
         body,
         signal: controller.signal,
       });
-      const data = await readJson(response);
+      const data = await readApiJson<{
+        items?: PriceItem[];
+        source?: string;
+        sources?: PriceBookSource[];
+        warnings?: string[];
+        message?: string;
+        error?: string;
+        clarification?: PriceBookClarificationState;
+        analysisPending?: boolean;
+      }>(response, "Upload failed.");
       if (!response.ok || !data.items) {
         throw new Error(data.error || "Upload failed.");
       }
@@ -355,6 +365,32 @@ export default function PriceBookPage() {
         message: data.message,
         clarification: data.clarification,
       });
+      if (data.analysisPending) {
+        const analyzed = await fetch("/api/price-book/analyze", {
+          method: "POST",
+          headers: sameOriginWriteHeaders(),
+        });
+        const next = await readApiJson<{
+          items?: PriceItem[];
+          source?: string;
+          sources?: PriceBookSource[];
+          warnings?: string[];
+          message?: string;
+          error?: string;
+          clarification?: PriceBookClarificationState;
+        }>(analyzed, "Could not read the saved price file.");
+        if (!analyzed.ok || !next.items) {
+          throw new Error(next.error || "Could not read the saved price file.");
+        }
+        applyPriceBookResponse({
+          items: next.items,
+          source: next.source,
+          sources: next.sources,
+          warnings: next.warnings,
+          message: next.message,
+          clarification: next.clarification,
+        });
+      }
     } catch (err) {
       setError(
         err instanceof Error && err.name === "AbortError"

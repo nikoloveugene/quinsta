@@ -1,8 +1,10 @@
 import { emailOwnerPriceBookUpdate } from "./email";
+import { extractUploadText } from "./extract-upload-text";
 import { fetchGoogleSource } from "./google-drive";
 import { ingestPriceBookFile } from "./ingest";
-import { PRICE_BOOK_ROUTE_BUDGET_MS } from "./model-provider";
+import { PRICE_BOOK_ANALYZE_BUDGET_MS } from "./model-provider";
 import { ownerPriceSources } from "./owner-setup";
+import { reanalyzeOwnerSources } from "./price-book-clarify";
 import {
   ensureSources,
   hashContent,
@@ -38,7 +40,7 @@ async function sourceFromBuffer(opts: {
   confident: boolean;
   questions: string[];
 }> {
-  const deadline = opts.deadline ?? Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
+  const deadline = opts.deadline ?? Date.now() + PRICE_BOOK_ANALYZE_BUDGET_MS;
   const remaining = Math.max(1000, deadline - Date.now());
   const result = await withTimeout(
     ingestPriceBookFile({
@@ -119,74 +121,114 @@ function ownerSourcesConfident(sources: PriceBookSource[]): boolean {
   );
 }
 
+async function savedSourceFromUpload(file: {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+}): Promise<{ source: PriceBookSource; warnings: string[] }> {
+  let extractedText = "";
+  const warnings: string[] = [];
+  try {
+    const extracted = await extractUploadText(file);
+    extractedText = extracted.text;
+    warnings.push(...extracted.warnings);
+  } catch (err) {
+    warnings.push(
+      err instanceof Error
+        ? err.message
+        : `Could not read ${file.fileName}.`,
+    );
+  }
+
+  return {
+    warnings,
+    source: {
+      id: newSourceId(),
+      name: file.fileName,
+      kind: "upload",
+      mimeType: file.mimeType,
+      contentHash: hashContent(file.buffer),
+      extractedText,
+      items: [],
+      updatedAt: new Date().toISOString(),
+      lastCheckedAt: new Date().toISOString(),
+      analysisPending: true,
+    },
+  };
+}
+
 export async function addUploadedFiles(
   files: { buffer: Buffer; fileName: string; mimeType: string }[],
 ): Promise<ApplyResult> {
   const warnings: string[] = [];
-  const questions: string[] = [];
   const current = ensureSources(await readStore());
   const sources = [...current.priceBookSources];
-  const deadline = Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
-  let savedAny = false;
-  let allConfident = true;
 
   for (const file of files) {
-    try {
-      const ingested = await sourceFromBuffer({
-        ...file,
-        kind: "upload",
-        clarification: current.priceBookClarification,
-        deadline,
-      });
-      warnings.push(...ingested.warnings);
-      questions.push(...ingested.questions);
-      savedAny = true;
-      if (!ingested.confident) {
-        allConfident = false;
-        if (ingested.questions.length > 0) {
-          warnings.push(
-            `AI is not confident about ${file.fileName}. The file was kept, and the price book was not updated from mapped file rows.`,
-          );
-        }
-      }
-      const existingIndex = sources.findIndex(
-        (source) =>
-          source.kind !== "drive" && source.name === ingested.source.name,
-      );
-      if (existingIndex >= 0) {
-        sources[existingIndex] = {
-          ...ingested.source,
-          id: sources[existingIndex].id,
-        };
-      } else {
-        sources.push(ingested.source);
-      }
-    } catch (err) {
-      allConfident = false;
-      warnings.push(
-        err instanceof Error
-          ? err.message
-          : `Could not read ${file.fileName}.`,
-      );
+    const saved = await savedSourceFromUpload(file);
+    warnings.push(...saved.warnings);
+    const existingIndex = sources.findIndex(
+      (source) => source.kind !== "drive" && source.name === saved.source.name,
+    );
+    if (existingIndex >= 0) {
+      sources[existingIndex] = {
+        ...saved.source,
+        id: sources[existingIndex].id,
+      };
+    } else {
+      sources.push(saved.source);
     }
   }
 
-  if (!savedAny) {
-    throw new Error(
-      warnings[0] ||
-        "Could not read those files. Try Excel, CSV, PDF, or a clearer photo.",
-    );
+  const store = await updateStore(() => ({
+    ...current,
+    priceBookSources: sources,
+  }));
+
+  return {
+    store,
+    warnings,
+    changed: true,
+    message:
+      "The source file was saved. Quinsta will read the prices in the next step.",
+  };
+}
+
+export async function analyzeSavedUploads(): Promise<ApplyResult> {
+  const current = ensureSources(await readStore());
+  const pending = ownerPriceSources(current.priceBookSources).filter(
+    (source) => source.analysisPending,
+  );
+  if (pending.length === 0) {
+    return {
+      store: current,
+      warnings: [],
+      changed: false,
+      message: "Source files are already read.",
+    };
   }
 
-  if (!allConfident || !ownerSourcesConfident(sources)) {
+  const analyzed = await reanalyzeOwnerSources(
+    current,
+    current.priceBookClarification ?? [],
+  );
+  const sources = analyzed.sources.map((source) =>
+    source.kind === "sample" ? source : { ...source, analysisPending: false },
+  );
+
+  if (!analyzed.confident || !ownerSourcesConfident(sources)) {
     const store = await updateStore(() => ({
       ...current,
       priceBookSources: sources,
-      ...pendingClarification(current, questions, warnings),
+      ...pendingClarification(
+        current,
+        analyzed.questions,
+        analyzed.warnings,
+      ),
     }));
     return {
       store,
-      warnings,
+      warnings: analyzed.warnings,
       changed: true,
       message:
         "The source file was kept. Quinsta needs a clearer reading before it writes the price book.",
@@ -199,18 +241,16 @@ export async function addUploadedFiles(
     priceBookClarification: [],
     priceBookClarificationPending: false,
   });
-
   const store = await updateStore(() => next);
   await notifyOwner(
     store,
-    `Loaded ${files.length} file${files.length === 1 ? "" : "s"} and rebuilt the price book.`,
+    `Read ${pending.length} saved file${pending.length === 1 ? "" : "s"} and rebuilt the price book.`,
   );
-
   return {
     store,
-    warnings,
+    warnings: analyzed.warnings,
     changed: true,
-    message: `Price book updated from ${files.length} file${files.length === 1 ? "" : "s"}. Quinsta now understands ${store.priceBook.length} lines. Run an example quote with the new rules.`,
+    message: `Price book updated from ${pending.length} file${pending.length === 1 ? "" : "s"}. Quinsta now understands ${store.priceBook.length} lines. Run an example quote with the new rules.`,
   };
 }
 

@@ -35,6 +35,7 @@ export type PriceBookSource = {
   updatedAt: string;
   lastCheckedAt?: string;
   error?: string;
+  analysisPending?: boolean;
 };
 
 export type QuoteLineItem = {

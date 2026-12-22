@@ -65,6 +65,7 @@ async function handleUpload(request: Request) {
     );
 
     const result = await addUploadedFiles(payload);
+    const setup = ownerSetupState(result.store);
     return NextResponse.json({
       items: result.store.priceBook,
       raw: result.store.priceBookRaw,
@@ -74,7 +75,8 @@ async function handleUpload(request: Request) {
       warnings: result.warnings,
       message: result.message,
       clarification: clarificationState(result.store),
-      setup: ownerSetupState(result.store),
+      setup,
+      analysisPending: setup.analysisPending,
     });
   } catch (err) {
     return NextResponse.json(

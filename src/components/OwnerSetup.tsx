@@ -113,6 +113,17 @@ export function OwnerSetup({
       } else {
         setPhase("welcome");
       }
+      if (data.setup.analysisPending) {
+        try {
+          await analyzeSavedFiles();
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "The file was saved. Quinsta could not finish reading it. Try again.",
+          );
+        }
+      }
     } catch {
       setError("Could not load setup. Refresh the page.");
     } finally {
@@ -230,6 +241,27 @@ export function OwnerSetup({
     }
   }
 
+  async function analyzeSavedFiles() {
+    const response = await fetch("/api/price-book/analyze", {
+      method: "POST",
+      headers: sameOriginWriteHeaders(),
+      credentials: "same-origin",
+    });
+    const data = await readApiJson<{
+      error?: string;
+      setup?: OwnerSetupState;
+      items?: PriceItem[];
+      clarification?: PriceBookClarificationState;
+    }>(response, "Could not read the saved price file.");
+    if (!response.ok) {
+      throw new Error(data.error || "Could not read the saved price file.");
+    }
+    if (data.setup) setSetup(data.setup);
+    if (data.items) setItems(data.items);
+    if (data.clarification) setClarification(data.clarification);
+    return data.setup;
+  }
+
   async function refreshSetup() {
     const refreshed = await fetch("/api/price-book", {
       cache: "no-store",
@@ -249,6 +281,7 @@ export function OwnerSetup({
     if (files.length === 0) return;
     setUploadingFiles(true);
     setError(null);
+    let fileSaved = false;
     try {
       const body = new FormData();
       for (const file of files) body.append("file", file);
@@ -262,14 +295,25 @@ export function OwnerSetup({
         error?: string;
         setup?: OwnerSetupState;
         clarification?: PriceBookClarificationState;
+        analysisPending?: boolean;
       }>(response, "Upload failed.");
       if (!response.ok) throw new Error(data.error || "Upload failed.");
+      fileSaved = Boolean(data.setup?.filesReady);
       if (data.setup) setSetup(data.setup);
       if (data.clarification) setClarification(data.clarification);
-      const nextSetup = data.setup ?? (await refreshSetup());
+      let nextSetup = data.setup ?? (await refreshSetup());
+      if (data.analysisPending || nextSetup?.analysisPending) {
+        nextSetup = (await analyzeSavedFiles()) ?? nextSetup;
+      }
       await maybeGenerate(nextSetup);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed.");
+      const message = err instanceof Error ? err.message : "Upload failed.";
+      setError(
+        fileSaved
+          ? `The file was saved. ${message}`
+          : message,
+      );
+      if (fileSaved) await refreshSetup().catch(() => undefined);
     } finally {
       setUploadingFiles(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

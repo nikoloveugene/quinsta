@@ -13,7 +13,7 @@ export async function readApiJson<T>(
     }
     if (response.status === 502 || response.status === 504 || response.status === 524) {
       throw new Error(
-        "The server timed out before it finished that setup step. The file was not added. Try again.",
+        "The server timed out before it finished that setup step. If you uploaded a file, it may already be saved. Try again.",
       );
     }
     throw new Error(

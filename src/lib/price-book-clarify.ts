@@ -6,7 +6,7 @@ import {
 import {
   isModelQuotaError,
   modelKeyAvailable,
-  PRICE_BOOK_ROUTE_BUDGET_MS,
+  PRICE_BOOK_ANALYZE_BUDGET_MS,
 } from "./model-provider";
 import { ownerPriceSources } from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -67,7 +67,7 @@ export async function reanalyzeOwnerSources(
   const sources: PriceBookSource[] = [];
   let confident = true;
   const ownerSources = ownerPriceSources(store.priceBookSources);
-  const deadline = Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
+  const deadline = Date.now() + PRICE_BOOK_ANALYZE_BUDGET_MS;
 
   if (ownerSources.length === 0) {
     return {
@@ -94,11 +94,19 @@ export async function reanalyzeOwnerSources(
       if (!analyzed.confident) {
         confident = false;
         questions.push(...analyzed.questions);
-        sources.push({ ...source, items: [] });
+        const timedOut = analyzed.warnings.some((warning) =>
+          /timed out/i.test(warning),
+        );
+        sources.push({
+          ...source,
+          items: [],
+          analysisPending: timedOut,
+        });
       } else {
         sources.push({
           ...source,
           items: analyzed.items.filter(isUsablePriceItem),
+          analysisPending: false,
         });
       }
     } catch (err) {
@@ -109,7 +117,7 @@ export async function reanalyzeOwnerSources(
           ? err.message
           : `Could not read ${source.name}.`;
       warnings.push(message);
-      sources.push({ ...source, items: [] });
+      sources.push({ ...source, items: [], analysisPending: true });
     }
   }
 

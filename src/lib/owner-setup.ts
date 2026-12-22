@@ -14,6 +14,7 @@ export type OwnerSetupState = {
   fileNames: string[];
   instructions: string;
   clarificationPending: boolean;
+  analysisPending: boolean;
 };
 
 export function ownerPriceSources(
@@ -24,6 +25,12 @@ export function ownerPriceSources(
 
 export function ownerFilesReady(store: StoreShape): boolean {
   return ownerPriceSources(store.priceBookSources).length > 0;
+}
+
+export function ownerAnalysisPending(store: StoreShape): boolean {
+  return ownerPriceSources(store.priceBookSources).some(
+    (source) => source.analysisPending,
+  );
 }
 
 export function ownerSourcesHavePricedItems(store: StoreShape): boolean {
@@ -72,5 +79,6 @@ export function ownerSetupState(store: StoreShape): OwnerSetupState {
     ),
     instructions: store.settings.instructions || "",
     clarificationPending: Boolean(store.priceBookClarificationPending),
+    analysisPending: ownerAnalysisPending(store),
   };
 }
