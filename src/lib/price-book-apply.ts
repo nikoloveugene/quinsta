@@ -3,7 +3,11 @@ import { extractUploadText } from "./extract-upload-text";
 import { fetchGoogleSource } from "./google-drive";
 import { ingestPriceBookFile } from "./ingest";
 import { PRICE_BOOK_ANALYZE_BUDGET_MS } from "./model-provider";
-import { ownerPriceSources } from "./owner-setup";
+import {
+  isModelReadFailureMessage,
+  ownerPriceSources,
+  ownerSourceNeedsModelRead,
+} from "./owner-setup";
 import { reanalyzeOwnerSources } from "./price-book-clarify";
 import {
   ensureSources,
@@ -196,8 +200,8 @@ export async function addUploadedFiles(
 
 export async function analyzeSavedUploads(): Promise<ApplyResult> {
   const current = ensureSources(await readStore());
-  const pending = ownerPriceSources(current.priceBookSources).filter(
-    (source) => source.analysisPending,
+  const pending = ownerPriceSources(current.priceBookSources).filter((source) =>
+    ownerSourceNeedsModelRead(source, current),
   );
   if (pending.length === 0) {
     return {
@@ -208,10 +212,11 @@ export async function analyzeSavedUploads(): Promise<ApplyResult> {
     };
   }
 
-  const analyzed = await reanalyzeOwnerSources(
-    current,
-    current.priceBookClarification ?? [],
+  const clarification = (current.priceBookClarification ?? []).filter(
+    (message) =>
+      message.role === "owner" || !isModelReadFailureMessage(message.content),
   );
+  const analyzed = await reanalyzeOwnerSources(current, clarification);
   const sources = analyzed.sources;
   const stillPending = ownerPriceSources(sources).some(
     (source) => source.analysisPending,
@@ -221,6 +226,10 @@ export async function analyzeSavedUploads(): Promise<ApplyResult> {
   if (stillPending || timedOut) {
     const store = await updateStore(() => ({
       ...current,
+      priceBookClarification: clarification,
+      priceBookClarificationPending: clarification.some(
+        (message) => message.role === "assistant",
+      ),
       priceBookSources: sources.map((source) =>
         source.kind === "sample"
           ? source

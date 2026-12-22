@@ -27,9 +27,30 @@ export function ownerFilesReady(store: StoreShape): boolean {
   return ownerPriceSources(store.priceBookSources).length > 0;
 }
 
+export function isModelReadFailureMessage(content: string): boolean {
+  return (
+    /timed out/i.test(content) || /AI could not read this source/i.test(content)
+  );
+}
+
+export function ownerSourceNeedsModelRead(
+  source: PriceBookSource,
+  store: StoreShape,
+): boolean {
+  if (source.kind === "sample") return false;
+  if (source.analysisPending) return true;
+  if (source.items.some(isUsablePriceItem)) return false;
+  if (!source.extractedText.trim()) return false;
+  const messages = store.priceBookClarification ?? [];
+  if (messages.some((message) => message.role === "owner")) return false;
+  return messages
+    .filter((message) => message.role === "assistant")
+    .every((message) => isModelReadFailureMessage(message.content));
+}
+
 export function ownerAnalysisPending(store: StoreShape): boolean {
-  return ownerPriceSources(store.priceBookSources).some(
-    (source) => source.analysisPending,
+  return ownerPriceSources(store.priceBookSources).some((source) =>
+    ownerSourceNeedsModelRead(source, store),
   );
 }
 

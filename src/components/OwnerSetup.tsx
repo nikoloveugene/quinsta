@@ -178,7 +178,12 @@ export function OwnerSetup({
     try {
       const data = await postSetup({ action: "generate" });
       setItems(data.items ?? []);
-      if (data.setup?.complete && data.confident !== false) {
+      if (data.setup?.analysisPending) {
+        setError(
+          "The file was saved. AI is still reading the prices. Try again.",
+        );
+        setPhase("guide");
+      } else if (data.setup?.complete && data.confident !== false) {
         setPhase("ready");
       } else {
         setPhase("guide");

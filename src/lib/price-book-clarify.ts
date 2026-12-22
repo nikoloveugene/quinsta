@@ -8,7 +8,10 @@ import {
   modelKeyAvailable,
   PRICE_BOOK_ANALYZE_BUDGET_MS,
 } from "./model-provider";
-import { ownerPriceSources } from "./owner-setup";
+import {
+  isModelReadFailureMessage,
+  ownerPriceSources,
+} from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
 import { rebuildPriceBook } from "./price-book-rebuild";
 import { readStore, updateStore } from "./store";
@@ -197,9 +200,17 @@ export async function generatePriceBookFromSources(): Promise<ClarifyResult> {
 
   const stillPending = analyzed.sources.some((source) => source.analysisPending);
   if (stillPending) {
+    const kept = clarification.filter(
+      (message) =>
+        message.role === "owner" || !isModelReadFailureMessage(message.content),
+    );
     const store = await updateStore(() => ({
       ...current,
       priceBookSources: analyzed.sources,
+      priceBookClarification: kept,
+      priceBookClarificationPending: kept.some(
+        (message) => message.role === "assistant",
+      ),
     }));
     return {
       store,
@@ -276,6 +287,24 @@ export async function answerPriceBookClarification(
   }
 
   const analyzed = await reanalyzeOwnerSources(current, clarification);
+  if (analyzed.sources.some((source) => source.analysisPending)) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: analyzed.sources,
+      priceBookClarification: clarification.filter(
+        (message) =>
+          message.role === "owner" ||
+          !isModelReadFailureMessage(message.content),
+      ),
+      priceBookClarificationPending: false,
+    }));
+    return {
+      store,
+      warnings: analyzed.warnings.filter((warning) => !/timed out/i.test(warning)),
+      confident: false,
+      questions: [],
+    };
+  }
   if (!analyzed.confident) {
     const store = await updateStore(() =>
       applyPendingClarification(current, analyzed.sources, [
