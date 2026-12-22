@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import readExcelFile from "read-excel-file/node";
 import {
   geminiApiKey,
   generateGeminiText,
@@ -61,12 +61,18 @@ async function docxToText(buffer: Buffer): Promise<string> {
   return result.value ?? "";
 }
 
-function sheetToCsv(buffer: Buffer): string {
-  const workbook = XLSX.read(buffer, { type: "buffer" });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) return "";
-  const sheet = workbook.Sheets[sheetName];
-  return XLSX.utils.sheet_to_csv(sheet);
+function cellToCsv(value: unknown): string {
+  if (value == null) return "";
+  const text =
+    value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
+  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+async function sheetToCsv(buffer: Buffer): Promise<string> {
+  const sheets = await readExcelFile(buffer);
+  const rows = sheets[0]?.data ?? [];
+  return rows.map((row) => row.map(cellToCsv).join(",")).join("\n");
 }
 
 async function pdfToText(buffer: Buffer): Promise<string> {
@@ -224,7 +230,15 @@ export async function extractUploadText(opts: {
   }
 
   if (kind === "excel") {
-    text = sheetToCsv(opts.buffer);
+    try {
+      text = await sheetToCsv(opts.buffer);
+    } catch (err) {
+      warnings.push(
+        err instanceof Error
+          ? err.message
+          : "Could not read that spreadsheet. Try CSV or a clearer Excel file.",
+      );
+    }
     method = "excel";
   } else if (kind === "pdf") {
     try {

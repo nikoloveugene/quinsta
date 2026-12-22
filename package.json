@@ -18,8 +18,8 @@
     "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tesseract.js": "^7.0.0",
-    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
+    "read-excel-file": "^9.3.32",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
