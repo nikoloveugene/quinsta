@@ -5,19 +5,21 @@ import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
 
-function authorizeCron(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return true;
-  const header = request.headers.get("authorization");
-  return header === `Bearer ${secret}`;
+function cronAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return false;
+  return request.headers.get("authorization") === `Bearer ${secret}`;
 }
 
 export async function GET(request: Request) {
   const denied = await refuseUnverified(request);
   if (denied) return denied;
 
-  if (!authorizeCron(request)) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 401 });
+  if (!cronAuthorized(request)) {
+    return NextResponse.json(
+      { error: "Use POST to refresh source files." },
+      { status: 405, headers: { Allow: "POST" } },
+    );
   }
   return runSync();
 }

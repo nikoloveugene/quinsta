@@ -573,6 +573,13 @@ function catalogForModel(priceBook: PriceItem[]) {
   }));
 }
 
+export function jobForModel(input: QuoteRequestInput) {
+  return {
+    jobDescription: input.jobDescription,
+    resolvedQuantities: input.resolvedQuantities ?? {},
+  };
+}
+
 function parseModelQuote(
   parsed: {
     lineItems?: Array<Partial<QuoteLineItem>>;
@@ -604,7 +611,7 @@ async function generateWithGemini(
 ): Promise<GroundedQuote | null> {
   const raw = await generateGeminiText({
     json: true,
-    prompt: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(input)}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
+    prompt: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(jobForModel(input))}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
   });
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   const parsed = JSON.parse(jsonMatch?.[0] ?? "{}") as {
@@ -642,7 +649,7 @@ async function generateWithOpenAI(
           content: JSON.stringify({
             instructions,
             priceBook: catalogForModel(priceBook),
-            job: input,
+            job: jobForModel(input),
           }),
         },
       ],
@@ -683,7 +690,7 @@ async function generateWithAnthropic(
       messages: [
         {
           role: "user",
-          content: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(input)}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
+          content: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(jobForModel(input))}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
         },
       ],
     }),
