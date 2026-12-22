@@ -217,7 +217,7 @@ export function ensurePdfDomPolyfills() {
 
 export function isPdfRuntimeError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? "");
-  return /DOMMatrix|ImageData|Path2D|Failed to load external module|pdf-parse|Cannot polyfill/i.test(
+  return /DOMMatrix|ImageData|Path2D|Failed to load external module|pdf-parse|Cannot polyfill|fake worker|pdf\.worker/i.test(
     message,
   );
 }

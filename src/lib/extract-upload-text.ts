@@ -9,6 +9,8 @@ import {
   ensurePdfDomPolyfills,
   friendlyPdfError,
 } from "./pdf-dom-polyfill";
+import { extractPdfTextFallback } from "./pdf-text-fallback";
+import { ensurePdfWorker } from "./pdf-worker";
 import { withTimeout } from "./with-timeout";
 
 const IMAGE_TYPES = new Set([
@@ -69,14 +71,24 @@ function sheetToCsv(buffer: Buffer): string {
 
 async function pdfToText(buffer: Buffer): Promise<string> {
   ensurePdfDomPolyfills();
-  const { PDFParse } = await import("pdf-parse");
-  const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
-    const result = await parser.getText();
-    return result.text ?? "";
-  } finally {
-    await parser.destroy().catch(() => undefined);
+    await ensurePdfWorker();
+    const { PDFParse } = await import("pdf-parse");
+    const parser = new PDFParse({ data: new Uint8Array(buffer) });
+    try {
+      const result = await parser.getText();
+      const text = result.text ?? "";
+      if (text.trim()) return text;
+    } finally {
+      await parser.destroy().catch(() => undefined);
+    }
+  } catch {
+    // Published servers can miss the PDF.js worker file. Fall through.
   }
+
+  const fallback = extractPdfTextFallback(buffer);
+  if (fallback.trim()) return fallback;
+  throw new Error("Could not read that PDF. Try Excel, CSV, or a clearer file.");
 }
 
 async function visionExtract(

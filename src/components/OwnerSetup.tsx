@@ -353,7 +353,7 @@ export function OwnerSetup({
                       <input
                         ref={fileInputRef}
                         type="file"
-                        className="hidden"
+                        className="sr-only"
                         multiple
                         accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
                         onChange={(event) => {
@@ -362,18 +362,6 @@ export function OwnerSetup({
                           }
                         }}
                       />
-                      <button
-                        type="button"
-                        className="btn btn-primary w-full sm:w-auto"
-                        disabled={uploadingFiles || generating}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {uploadingFiles || generating ? (
-                          <span className="loading loading-spinner loading-sm" />
-                        ) : (
-                          "Choose files"
-                        )}
-                      </button>
                     </div>
                   ) : null}
 
@@ -400,25 +388,13 @@ export function OwnerSetup({
                       <input
                         ref={quoteInputRef}
                         type="file"
-                        className="hidden"
+                        className="sr-only"
                         accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
                         onChange={(event) => {
                           const file = event.target.files?.[0];
                           if (file) void uploadQuote(file);
                         }}
                       />
-                      <button
-                        type="button"
-                        className="btn btn-primary w-full sm:w-auto"
-                        disabled={uploadingQuote}
-                        onClick={() => quoteInputRef.current?.click()}
-                      >
-                        {uploadingQuote ? (
-                          <span className="loading loading-spinner loading-sm" />
-                        ) : (
-                          "Choose quote file"
-                        )}
-                      </button>
                     </div>
                   ) : null}
 
@@ -444,7 +420,35 @@ export function OwnerSetup({
                     </div>
                   ) : null}
 
-                  <div className="mt-6">
+                  <div className="mt-8 flex flex-col gap-4 border-t border-base-300/70 pt-6 sm:flex-row sm:items-center">
+                    {activeStep === "files" ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary w-full sm:w-auto"
+                        disabled={uploadingFiles || generating}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        {uploadingFiles || generating ? (
+                          <span className="loading loading-spinner loading-sm" />
+                        ) : (
+                          "Choose files"
+                        )}
+                      </button>
+                    ) : null}
+                    {activeStep === "quote" ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary w-full sm:w-auto"
+                        disabled={uploadingQuote}
+                        onClick={() => quoteInputRef.current?.click()}
+                      >
+                        {uploadingQuote ? (
+                          <span className="loading loading-spinner loading-sm" />
+                        ) : (
+                          "Choose quote file"
+                        )}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-primary w-full sm:w-auto"
