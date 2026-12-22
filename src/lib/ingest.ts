@@ -4,6 +4,7 @@ import {
   generateGeminiText,
   isModelQuotaError,
   modelKeyAvailable,
+  PRICE_BOOK_GEMINI_TIMEOUT_MS,
   throwIfModelFailed,
 } from "./model-provider";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -225,13 +226,18 @@ export function specificAmbiguityQuestions(
   ];
 }
 
-function modelFailureMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : "The model call failed.";
-  const detail =
+function isTimeoutError(err: unknown): boolean {
+  return (
     err instanceof Error &&
     (err.name === "TimeoutError" || err.name === "AbortError")
-      ? "The Gemini call timed out after 25 seconds."
-      : raw;
+  );
+}
+
+function modelFailureMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "The model call failed.";
+  const detail = isTimeoutError(err)
+    ? `The Gemini call timed out after ${PRICE_BOOK_GEMINI_TIMEOUT_MS / 1000} seconds.`
+    : raw;
   return `AI could not read this source. ${detail} The file was kept, and the price book was not updated.`;
 }
 
@@ -336,7 +342,24 @@ async function analyzePriceBookWithGemini(
   return generateGeminiText({
     json: true,
     prompt: analysisPrompt(text, clarification),
+    timeoutMs: PRICE_BOOK_GEMINI_TIMEOUT_MS,
   });
+}
+
+async function readPriceBookWithModel(
+  text: string,
+  clarification: PriceBookClarificationMessage[],
+): Promise<string> {
+  const read = () =>
+    geminiApiKey()
+      ? analyzePriceBookWithGemini(text, clarification)
+      : analyzePriceBookWithOpenAI(text, clarification);
+  try {
+    return await read();
+  } catch (err) {
+    if (isModelQuotaError(err) || !isTimeoutError(err)) throw err;
+    return await read();
+  }
 }
 
 async function analyzePriceBookWithOpenAI(
@@ -362,7 +385,7 @@ async function analyzePriceBookWithOpenAI(
         },
       ],
     }),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(PRICE_BOOK_GEMINI_TIMEOUT_MS),
   });
   await throwIfModelFailed(response, "OpenAI");
   const data = (await response.json()) as {
@@ -401,9 +424,7 @@ export async function analyzePriceBookText(
   const groundedSource = clarificationContext(text, clarification);
 
   try {
-    const raw = geminiApiKey()
-      ? await analyzePriceBookWithGemini(text, clarification)
-      : await analyzePriceBookWithOpenAI(text, clarification);
+    const raw = await readPriceBookWithModel(text, clarification);
     if (!raw.trim()) {
       return {
         items: [],

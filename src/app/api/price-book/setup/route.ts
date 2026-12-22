@@ -12,6 +12,7 @@ import { refuseUserRateLimit } from "@/lib/request-limits";
 import { readStore, updateStore } from "@/lib/store";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 export async function GET(request: Request) {
   const denied = await refuseUnverified(request);

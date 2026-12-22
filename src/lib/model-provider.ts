@@ -195,10 +195,14 @@ function geminiErrorDetail(payload: unknown): string {
     .slice(0, 180);
 }
 
+export const DEFAULT_GEMINI_TIMEOUT_MS = 25000;
+export const PRICE_BOOK_GEMINI_TIMEOUT_MS = 45000;
+
 export async function generateGeminiText(opts: {
   prompt: string;
   json?: boolean;
   image?: { mimeType: string; base64: string };
+  timeoutMs?: number;
 }): Promise<string> {
   const apiKey = geminiApiKey();
   if (!apiKey) throw new Error("Gemini key is not set.");
@@ -228,7 +232,7 @@ export async function generateGeminiText(opts: {
           ? { responseMimeType: "application/json" }
           : undefined,
       }),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS),
     },
   );
   await throwIfGeminiFailed(response, model);

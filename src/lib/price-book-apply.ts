@@ -43,7 +43,7 @@ async function sourceFromBuffer(opts: {
       mimeType: opts.mimeType,
       clarification: opts.clarification,
     }),
-    35000,
+    110000,
     `${opts.fileName} took too long to read.`,
   );
 

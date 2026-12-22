@@ -8,6 +8,7 @@ import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit, uploadLimitError } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 function collectFiles(form: FormData): File[] {
   return [...form.getAll("file"), ...form.getAll("files")].filter(

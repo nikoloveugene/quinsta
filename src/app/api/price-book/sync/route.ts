@@ -6,6 +6,7 @@ import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 function cronAuthorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();

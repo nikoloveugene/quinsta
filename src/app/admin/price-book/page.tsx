@@ -333,7 +333,7 @@ export default function PriceBookPage() {
     setError(null);
     setWarnings([]);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
+    const timeout = setTimeout(() => controller.abort(), 115000);
     try {
       const body = new FormData();
       for (const file of files) body.append("file", file);
