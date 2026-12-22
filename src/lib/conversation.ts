@@ -335,7 +335,10 @@ async function decideWithModel(
   const payload = {
     instructions,
     priceBook: catalog,
-    conversation: messages,
+    conversation: messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+    })),
   };
 
   let raw = "";

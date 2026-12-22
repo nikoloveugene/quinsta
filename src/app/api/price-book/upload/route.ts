@@ -4,10 +4,9 @@ import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { uploadLimitError } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
-
-const MAX_BYTES = 12 * 1024 * 1024;
 
 function collectFiles(form: FormData): File[] {
   return [...form.getAll("file"), ...form.getAll("files")].filter(
@@ -33,12 +32,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const oversized = files.find((file) => file.size > MAX_BYTES);
-    if (oversized) {
-      return NextResponse.json(
-        { error: `${oversized.name} is too large (max 12 MB).` },
-        { status: 400 },
-      );
+    const limitError = uploadLimitError(files);
+    if (limitError) {
+      return NextResponse.json({ error: limitError }, { status: 400 });
     }
 
     const payload = await Promise.all(

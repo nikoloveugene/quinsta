@@ -43,6 +43,12 @@ export async function refuseUnverified(
   return identity instanceof Response ? identity : null;
 }
 
+export async function requireViewer(
+  request: Request,
+): Promise<VerifiedIdentity | Response> {
+  return verifiedViewer(request);
+}
+
 export async function pageViewerDenied(): Promise<boolean> {
   const identity = await verifiedViewer(await headers());
   return identity instanceof Response;

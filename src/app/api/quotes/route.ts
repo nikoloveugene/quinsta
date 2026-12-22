@@ -4,7 +4,12 @@ import { generateQuote } from "@/lib/quote-engine";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { quoteRules } from "@/lib/quote-rules";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
+import {
+  MAX_JOB_LENGTH,
+  contactFieldError,
+  refuseRateLimit,
+} from "@/lib/request-limits";
 import { readStore, updateStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
@@ -20,11 +25,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const denied = await refuseUnverified(request);
-  if (denied) return denied;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
+
+  const limited = refuseRateLimit(`quotes:${viewer.sub}`, 8, 10 * 60 * 1000);
+  if (limited) return limited;
 
   const body = (await request.json()) as {
     customerName?: string;
@@ -42,6 +50,22 @@ export async function POST(request: Request) {
   if (!customerName || !customerEmail || !jobDescription) {
     return NextResponse.json(
       { error: "Name, email, and job description are required." },
+      { status: 400 },
+    );
+  }
+
+  const contactError = contactFieldError({
+    name: customerName,
+    email: customerEmail,
+    phone: customerPhone,
+    jobDescription,
+  });
+  if (contactError) {
+    return NextResponse.json({ error: contactError }, { status: 400 });
+  }
+  if (jobDescription.length > MAX_JOB_LENGTH) {
+    return NextResponse.json(
+      { error: "That job description is too long." },
       { status: 400 },
     );
   }
