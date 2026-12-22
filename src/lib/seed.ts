@@ -8,6 +8,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
     "This is a non-binding estimate. Final price may change after a site visit.",
   instructions:
     "Prefer package SKUs when the job matches weekly or seasonal work. Add mulch and cleanup as line items when mentioned. Do not invent prices. If a quantity or size needed to price the job is missing, ask for it while the customer is still on the page. If the job is not on the price book, do not quote a number. Never discount labor. Exclude tree removal and hardscape unless listed in the price book.",
+  quoteTemplate:
+    "Quote: {{quoteName}}\n\nJob: {{jobDescription}}\n\nLine items:\n{{lineItems}}\n\nTotal: {{total}}\n\nAssumptions:\n{{assumptions}}\n\nNot included:\n{{exclusions}}\n\n{{disclaimer}}",
   siteKey: "qs_demo_quinsta",
   approvalMode: "instant",
 };

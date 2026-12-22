@@ -8,6 +8,7 @@ import { sendQuoteEmails, sendUnpricedFollowUp } from "@/lib/email";
 import { buildPdfFileName, buildQuoteName } from "@/lib/quote-name";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
+import { quoteRules } from "@/lib/quote-rules";
 import { readStore, updateStore } from "@/lib/store";
 import type { ConversationMessage, Quote } from "@/lib/types";
 
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
         jobDescription: decision.jobDescription,
       },
       store.priceBook,
-      store.settings.instructions,
+      quoteRules(store.settings),
       messages,
     );
 
@@ -140,7 +141,7 @@ export async function POST(request: Request) {
       jobDescription: decision.jobDescription,
     },
     store.priceBook,
-    store.settings.instructions,
+    quoteRules(store.settings),
     messages,
   );
 

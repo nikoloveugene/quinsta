@@ -26,26 +26,46 @@ export function formatQuoteBody(
       ? `Quote sent to ${quote.customerName}`
       : `Your estimate from ${settings.businessName}`;
 
+  const template = settings.quoteTemplate?.trim();
+  const filled = template
+    ? template
+        .replaceAll("{{quoteName}}", quote.quoteName || "Estimate")
+        .replaceAll("{{jobDescription}}", quote.jobDescription)
+        .replaceAll("{{lineItems}}", lines)
+        .replaceAll("{{total}}", money(quote.total))
+        .replaceAll(
+          "{{assumptions}}",
+          quote.assumptions.map((a) => `- ${a}`).join("\n"),
+        )
+        .replaceAll(
+          "{{exclusions}}",
+          quote.exclusions.map((e) => `- ${e}`).join("\n"),
+        )
+        .replaceAll("{{disclaimer}}", settings.disclaimer)
+        .replaceAll("{{customerName}}", quote.customerName)
+    : [
+        quote.quoteName ? `Quote: ${quote.quoteName}` : "",
+        `Job: ${quote.jobDescription}`,
+        "",
+        "Line items:",
+        lines,
+        "",
+        `Total: ${money(quote.total)}`,
+        "",
+        "Assumptions:",
+        ...quote.assumptions.map((a) => `- ${a}`),
+        "",
+        "Not included:",
+        ...quote.exclusions.map((e) => `- ${e}`),
+        "",
+        settings.disclaimer,
+      ]
+        .filter((line, index, all) => line !== "" || all[index - 1] !== "")
+        .join("\n");
+
   const rows = [header, ""];
-  if (quote.quoteName) rows.push(`Quote: ${quote.quoteName}`);
-  if (quote.pdfFileName) rows.push(`Attached: ${quote.pdfFileName}`);
-  if (quote.quoteName || quote.pdfFileName) rows.push("");
-  rows.push(
-    `Job: ${quote.jobDescription}`,
-    "",
-    "Line items:",
-    lines,
-    "",
-    `Total: ${money(quote.total)}`,
-    "",
-    "Assumptions:",
-    ...quote.assumptions.map((a) => `- ${a}`),
-    "",
-    "Not included:",
-    ...quote.exclusions.map((e) => `- ${e}`),
-    "",
-    settings.disclaimer,
-  );
+  if (quote.pdfFileName) rows.push(`Attached: ${quote.pdfFileName}`, "");
+  rows.push(filled);
   return rows.join("\n");
 }
 
@@ -247,6 +267,39 @@ export async function sendUnpricedFollowUp(opts: {
   const content = {
     to: opts.settings.ownerEmail,
     subject: `Price request from ${opts.customerName} — not on the price book`,
+    body,
+  };
+  const provider = await sendViaResend({
+    ...content,
+    from: opts.settings.fromEmail,
+  });
+
+  return recordEmail({
+    ...content,
+    kind: "owner_notice",
+    provider,
+  });
+}
+
+export async function emailOwnerPriceBookUpdate(opts: {
+  settings: BusinessSettings;
+  sourceNames: string[];
+  itemCount: number;
+  reason: string;
+}): Promise<EmailRecord> {
+  const body = [
+    "The Quinsta price book was updated from the source files.",
+    "",
+    opts.reason,
+    `Sources: ${opts.sourceNames.join(", ") || "none"}`,
+    `What Quinsta understood: ${opts.itemCount} line${opts.itemCount === 1 ? "" : "s"}.`,
+    "",
+    "Open the hosted quote page and run an example quote with the new rules.",
+  ].join("\n");
+
+  const content = {
+    to: opts.settings.ownerEmail,
+    subject: "Price book updated from source files",
     body,
   };
   const provider = await sendViaResend({

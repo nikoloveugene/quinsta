@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
-import { ingestPriceBookFile } from "@/lib/ingest";
-import { joinSources, mergePriceBookItems } from "@/lib/price-book-merge";
-import { priceBookToCsv } from "@/lib/seed";
+import { addUploadedFiles } from "@/lib/price-book-apply";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
-import { readStore, updateStore } from "@/lib/store";
-import type { PriceItem } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -39,61 +35,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const current = await readStore();
-    let items: PriceItem[] = current.priceBook;
-    const rawParts = current.priceBookRaw ? [current.priceBookRaw] : [];
-    const sources: string[] = [];
-    const warnings: string[] = [];
-    const methods: string[] = [];
-
-    for (const file of files) {
-      const buffer = Buffer.from(await file.arrayBuffer());
-      const result = await ingestPriceBookFile({
-        buffer,
+    const payload = await Promise.all(
+      files.map(async (file) => ({
+        buffer: Buffer.from(await file.arrayBuffer()),
         fileName: file.name || "upload",
         mimeType: file.type || "application/octet-stream",
-      });
-      methods.push(result.method);
-      warnings.push(...result.warnings);
-      if (result.items.length === 0) {
-        warnings.push(
-          `No priced items found in ${result.source}. The file was kept as a source, but no lines were added.`,
-        );
-      } else {
-        items = mergePriceBookItems(items, result.items);
-      }
-      if (result.raw.trim()) rawParts.push(result.raw);
-      sources.push(result.source);
-    }
+      })),
+    );
 
-    if (items.length === 0) {
-      return NextResponse.json(
-        {
-          error:
-            warnings[0] ||
-            "No priced items found in those files. Try CSV/Excel, or a clearer photo.",
-          warnings,
-          source: sources.join(", "),
-        },
-        { status: 422 },
-      );
-    }
-
-    const store = await updateStore((storeNow) => ({
-      ...storeNow,
-      priceBook: items,
-      priceBookRaw: rawParts.join("\n\n") || priceBookToCsv(items),
-      priceBookSource: joinSources(storeNow.priceBookSource, sources),
-    }));
-
+    const result = await addUploadedFiles(payload);
     return NextResponse.json({
-      items: store.priceBook,
-      raw: store.priceBookRaw,
-      source: store.priceBookSource,
-      settings: store.settings,
-      method: methods.join(", "),
-      warnings,
-      message: `Loaded ${files.length} file${files.length === 1 ? "" : "s"}. Price book now has ${store.priceBook.length} items.`,
+      items: result.store.priceBook,
+      raw: result.store.priceBookRaw,
+      source: result.store.priceBookSource,
+      sources: result.store.priceBookSources,
+      settings: result.store.settings,
+      warnings: result.warnings,
+      message: result.message,
     });
   } catch (err) {
     return NextResponse.json(

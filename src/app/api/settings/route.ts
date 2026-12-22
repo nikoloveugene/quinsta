@@ -25,6 +25,7 @@ export async function PUT(request: Request) {
     fromEmail: string;
     disclaimer: string;
     instructions: string;
+    quoteTemplate: string;
     approvalMode: "owner-first" | "instant";
   }>;
 
@@ -37,6 +38,7 @@ export async function PUT(request: Request) {
       fromEmail: body.fromEmail ?? current.settings.fromEmail,
       disclaimer: body.disclaimer ?? current.settings.disclaimer,
       instructions: body.instructions ?? current.settings.instructions,
+      quoteTemplate: body.quoteTemplate ?? current.settings.quoteTemplate,
       approvalMode: body.approvalMode ?? current.settings.approvalMode,
     },
   }));

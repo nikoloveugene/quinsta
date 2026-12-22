@@ -6,7 +6,7 @@
 [data-theme="quinsta"] {
   --page-glow: radial-gradient(
       1200px 600px at 10% -10%,
-      rgba(112, 86, 0, 0.18),
+      rgba(245, 197, 24, 0.18),
       transparent 55%
     ),
     radial-gradient(
@@ -59,8 +59,8 @@ body {
 
 [data-theme="quinsta"] .lawn-grid {
   background-image: linear-gradient(
-      rgba(112, 86, 0, 0.06) 1px,
+      rgba(245, 197, 24, 0.12) 1px,
       transparent 1px
     ),
-    linear-gradient(90deg, rgba(112, 86, 0, 0.06) 1px, transparent 1px);
+    linear-gradient(90deg, rgba(245, 197, 24, 0.12) 1px, transparent 1px);
 }

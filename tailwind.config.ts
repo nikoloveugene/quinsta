@@ -40,8 +40,8 @@ const config: Config = {
       },
       {
         quinsta: {
-          primary: "#705600",
-          "primary-content": "#ffffff",
+          primary: "#F5C518",
+          "primary-content": "#000000",
           secondary: "#3d5a40",
           "secondary-content": "#f4faf5",
           accent: "#c4782a",

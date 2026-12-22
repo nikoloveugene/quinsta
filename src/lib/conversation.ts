@@ -13,6 +13,7 @@ import type {
   ConversationMessage,
   PriceItem,
 } from "./types";
+import { quoteRules } from "./quote-rules";
 
 export const OPENING_MESSAGE =
   "What job do you need a price for? Describe the work in a sentence or two.";
@@ -335,7 +336,7 @@ export async function decideConversationTurn(
       const modeled = await decideWithModel(
         messages,
         priceBook,
-        settings.instructions,
+        quoteRules(settings),
         "openai",
       );
       if (modeled) return modeled;
@@ -349,7 +350,7 @@ export async function decideConversationTurn(
       const modeled = await decideWithModel(
         messages,
         priceBook,
-        settings.instructions,
+        quoteRules(settings),
         "anthropic",
       );
       if (modeled) return modeled;

@@ -6,6 +6,10 @@ import {
   parsePriceBookText,
   priceBookToCsv,
 } from "@/lib/seed";
+import {
+  ensureSources,
+  manualsFromSavedItems,
+} from "@/lib/price-book-rebuild";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
 
@@ -34,6 +38,7 @@ export async function GET() {
     items: store.priceBook,
     raw: store.priceBookRaw,
     source: store.priceBookSource,
+    sources: store.priceBookSources,
     settings: store.settings,
   });
 }
@@ -46,21 +51,27 @@ export async function PUT(request: Request) {
     raw?: string;
     items?: PriceItem[];
     instructions?: string;
+    quoteTemplate?: string;
     businessName?: string;
     ownerEmail?: string;
     resetSample?: boolean;
   };
 
-  const store = await updateStore((current) => {
+  const store = await updateStore((rawCurrent) => {
+    const current = ensureSources(rawCurrent);
     if (body.resetSample) {
       return {
         ...current,
         priceBook: SAMPLE_PRICE_BOOK,
         priceBookRaw: priceBookToCsv(SAMPLE_PRICE_BOOK),
         priceBookSource: SAMPLE_PRICE_BOOK_SOURCE,
+        priceBookSources: [],
+        manualPriceItems: [],
+        removedPriceSkus: [],
         settings: {
           ...current.settings,
           instructions: DEFAULT_SETTINGS.instructions,
+          quoteTemplate: DEFAULT_SETTINGS.quoteTemplate,
           businessName: body.businessName ?? current.settings.businessName,
           ownerEmail: body.ownerEmail ?? current.settings.ownerEmail,
         },
@@ -71,12 +82,20 @@ export async function PUT(request: Request) {
     let priceBook = current.priceBook;
     let priceBookRaw = current.priceBookRaw;
     let priceBookSource = current.priceBookSource;
+    let manualPriceItems = current.manualPriceItems;
+    let removedPriceSkus = current.removedPriceSkus;
 
     if (normalizedItems) {
       priceBook = normalizedItems;
       priceBookRaw = priceBookToCsv(normalizedItems);
       priceBookSource =
         current.priceBookSource || "edited-price-book.csv";
+      const manuals = manualsFromSavedItems(
+        normalizedItems,
+        current.priceBookSources,
+      );
+      manualPriceItems = manuals.manualPriceItems;
+      removedPriceSkus = manuals.removedPriceSkus;
     } else if (typeof body.raw === "string") {
       priceBookRaw = body.raw;
       priceBook = parsePriceBookText(body.raw);
@@ -89,12 +108,18 @@ export async function PUT(request: Request) {
       priceBook,
       priceBookRaw,
       priceBookSource,
+      manualPriceItems,
+      removedPriceSkus,
       settings: {
         ...current.settings,
         instructions:
           typeof body.instructions === "string"
             ? body.instructions
             : current.settings.instructions,
+        quoteTemplate:
+          typeof body.quoteTemplate === "string"
+            ? body.quoteTemplate
+            : current.settings.quoteTemplate,
         businessName:
           typeof body.businessName === "string"
             ? body.businessName
@@ -111,6 +136,7 @@ export async function PUT(request: Request) {
     items: store.priceBook,
     raw: store.priceBookRaw,
     source: store.priceBookSource,
+    sources: store.priceBookSources,
     settings: store.settings,
   });
 }

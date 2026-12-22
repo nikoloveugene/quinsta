@@ -6,6 +6,7 @@ import {
   SAMPLE_PRICE_BOOK,
   priceBookToCsv,
 } from "./seed";
+import { ensureSources } from "./price-book-rebuild";
 import type { StoreShape } from "./types";
 
 const BLOB_PATH = "quinsta/store.json";
@@ -41,6 +42,9 @@ function defaultStore(): StoreShape {
     priceBook: SAMPLE_PRICE_BOOK,
     priceBookRaw: priceBookToCsv(SAMPLE_PRICE_BOOK),
     priceBookSource: SAMPLE_PRICE_BOOK_SOURCE,
+    priceBookSources: [],
+    manualPriceItems: [],
+    removedPriceSkus: [],
     quotes: [],
     emails: [],
   };
@@ -61,6 +65,9 @@ function mergeStore(parsed: Partial<StoreShape>): StoreShape {
       (parsed.priceBook?.length
         ? SAMPLE_PRICE_BOOK_SOURCE
         : defaults.priceBookSource),
+    priceBookSources: parsed.priceBookSources ?? defaults.priceBookSources,
+    manualPriceItems: parsed.manualPriceItems ?? defaults.manualPriceItems,
+    removedPriceSkus: parsed.removedPriceSkus ?? defaults.removedPriceSkus,
     quotes: parsed.quotes ?? defaults.quotes,
     emails: parsed.emails ?? defaults.emails,
   };
@@ -155,7 +162,7 @@ async function loadStore(): Promise<StoreShape> {
 export async function readStore(): Promise<StoreShape> {
   // Blob-backed hosts re-read every time inside loadStore so every
   // serverless instance sees the same quotes/emails.
-  return loadStore();
+  return ensureSources(await loadStore());
 }
 
 export async function writeStore(store: StoreShape): Promise<void> {

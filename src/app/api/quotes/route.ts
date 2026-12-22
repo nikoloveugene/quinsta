@@ -3,6 +3,7 @@ import { sendQuoteEmails } from "@/lib/email";
 import { generateQuote } from "@/lib/quote-engine";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
+import { quoteRules } from "@/lib/quote-rules";
 import { readStore, updateStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
   const draft = await generateQuote(
     { customerName, customerEmail, customerPhone, jobDescription },
     store.priceBook,
-    store.settings.instructions,
+    quoteRules(store.settings),
   );
 
   if (!draft) {

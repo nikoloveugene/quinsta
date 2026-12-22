@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import { parsePriceBookText, priceBookToCsv } from "./seed";
 import type { PriceItem } from "./types";
+import { withTimeout } from "./with-timeout";
 
 export type IngestResult = {
   items: PriceItem[];
@@ -22,7 +23,7 @@ const IMAGE_TYPES = new Set([
 export function classifyUpload(
   fileName: string,
   mimeType: string,
-): "csv" | "excel" | "pdf" | "image" | "text" | "unknown" {
+): "csv" | "excel" | "pdf" | "image" | "text" | "docx" | "unknown" {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".csv") || mimeType === "text/csv") return "csv";
   if (
@@ -41,8 +42,21 @@ export function classifyUpload(
   ) {
     return "image";
   }
+  if (
+    lower.endsWith(".docx") ||
+    mimeType ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ) {
+    return "docx";
+  }
   if (lower.endsWith(".txt") || mimeType.startsWith("text/")) return "text";
   return "unknown";
+}
+
+async function docxToText(buffer: Buffer): Promise<string> {
+  const mammoth = await import("mammoth");
+  const result = await mammoth.extractRawText({ buffer });
+  return result.value ?? "";
 }
 
 function sheetToCsv(buffer: Buffer): string {
@@ -90,11 +104,19 @@ async function imageToText(
 
   try {
     const { createWorker } = await import("tesseract.js");
-    const worker = await createWorker("eng");
+    const worker = await withTimeout(
+      createWorker("eng"),
+      8000,
+      "OCR worker timed out.",
+    );
     const {
       data: { text },
-    } = await worker.recognize(buffer);
-    await worker.terminate();
+    } = await withTimeout(
+      worker.recognize(buffer),
+      10000,
+      "OCR timed out.",
+    );
+    await worker.terminate().catch(() => undefined);
     return {
       text: text ?? "",
       method: openaiKey ? "tesseract-fallback" : "tesseract",
@@ -167,7 +189,7 @@ export async function ingestPriceBookFile(opts: {
 
   if (kind === "unknown") {
     warnings.push(
-      "Unrecognized file type. Use CSV, Excel (.xlsx), PDF, or a photo (JPG/PNG).",
+      "Unrecognized file type. Use Excel, Google Sheet, CSV, PDF, Google Doc, Word, or a JPG photo.",
     );
   }
 
@@ -175,20 +197,53 @@ export async function ingestPriceBookFile(opts: {
     text = sheetToCsv(opts.buffer);
     method = "excel";
   } else if (kind === "pdf") {
-    text = await pdfToText(opts.buffer);
+    try {
+      text = await withTimeout(
+        pdfToText(opts.buffer),
+        12000,
+        "PDF reading timed out.",
+      );
+    } catch (err) {
+      warnings.push(
+        err instanceof Error ? err.message : "PDF reading timed out.",
+      );
+    }
     method = "pdf-text";
     if (!text.trim()) {
       warnings.push("PDF had no extractable text (maybe a scan). Try a photo upload.");
     }
   } else if (kind === "image") {
-    const result = await imageToText(
-      opts.buffer,
-      opts.mimeType || "image/jpeg",
-      opts.fileName,
-    );
+    const result = await withTimeout(
+      imageToText(
+        opts.buffer,
+        opts.mimeType || "image/jpeg",
+        opts.fileName,
+      ),
+      15000,
+      "Photo reading timed out.",
+    ).catch((err) => ({
+      text: "",
+      method: "timeout",
+      warnings: [
+        err instanceof Error ? err.message : "Photo reading timed out.",
+      ],
+    }));
     text = result.text;
     method = result.method;
     warnings.push(...result.warnings);
+  } else if (kind === "docx") {
+    try {
+      text = await withTimeout(
+        docxToText(opts.buffer),
+        12000,
+        "Document reading timed out.",
+      );
+    } catch (err) {
+      warnings.push(
+        err instanceof Error ? err.message : "Document reading timed out.",
+      );
+    }
+    method = "docx";
   } else if (kind === "csv" || kind === "text" || kind === "unknown") {
     text = opts.buffer.toString("utf8");
     method = kind === "unknown" ? "raw-text" : kind;

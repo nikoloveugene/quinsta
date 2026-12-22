@@ -14,8 +14,23 @@ export type BusinessSettings = {
   fromEmail: string;
   disclaimer: string;
   instructions: string;
+  quoteTemplate: string;
   siteKey: string;
   approvalMode: "owner-first" | "instant";
+};
+
+export type PriceBookSource = {
+  id: string;
+  name: string;
+  kind: "upload" | "drive" | "sample";
+  mimeType: string;
+  url?: string;
+  contentHash: string;
+  extractedText: string;
+  items: PriceItem[];
+  updatedAt: string;
+  lastCheckedAt?: string;
+  error?: string;
 };
 
 export type QuoteLineItem = {
@@ -70,6 +85,9 @@ export type StoreShape = {
   priceBook: PriceItem[];
   priceBookRaw: string;
   priceBookSource: string;
+  priceBookSources: PriceBookSource[];
+  manualPriceItems: PriceItem[];
+  removedPriceSkus: string[];
   quotes: Quote[];
   emails: EmailRecord[];
 };

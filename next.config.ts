@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pdf-parse", "tesseract.js"],
+  serverExternalPackages: ["pdf-parse", "tesseract.js", "mammoth"],
   allowedDevOrigins: [
     "snowboard-dash-avoiding-headlines.trycloudflare.com",
     "*.trycloudflare.com",

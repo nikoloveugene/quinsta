@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AdminNav } from "@/components/AdminNav";
-import type { BusinessSettings, PriceItem } from "@/lib/types";
+import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
 
 function MoreIcon() {
@@ -31,7 +31,14 @@ export default function PriceBookPage() {
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [lastSource, setLastSource] = useState<string | null>(null);
+  const [sources, setSources] = useState<PriceBookSource[]>([]);
+  const [driveUrl, setDriveUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [quoteTemplate, setQuoteTemplate] = useState("");
+  const [quoteTemplateDraft, setQuoteTemplateDraft] = useState("");
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [inviteQuote, setInviteQuote] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<PriceItem | null>(null);
   const [openMenuIndex, setOpenMenuIndex] = useState<number | null>(null);
@@ -70,15 +77,20 @@ export default function PriceBookPage() {
       const data = (await response.json()) as {
         items: PriceItem[];
         source?: string;
+        sources?: PriceBookSource[];
         settings: BusinessSettings;
       };
       if (!response.ok) throw new Error("Could not load price book.");
       setItems(data.items);
       savedItemsRef.current = JSON.stringify(data.items);
       setLastSource(data.source || null);
+      setSources(data.sources ?? []);
       setInstructions(data.settings.instructions);
       setInstructionsDraft(data.settings.instructions);
+      setQuoteTemplate(data.settings.quoteTemplate || "");
+      setQuoteTemplateDraft(data.settings.quoteTemplate || "");
       setEditingInstructions(false);
+      setEditingTemplate(false);
       setEditingIndex(null);
       setDraft(null);
     } catch (err) {
@@ -97,6 +109,26 @@ export default function PriceBookPage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void fetch("/api/price-book/sync", { method: "POST" })
+        .then((response) => readJson(response))
+        .then((data) => {
+          if (data.changed && data.items) {
+            applyPriceBookResponse({
+              items: data.items,
+              source: data.source,
+              sources: data.sources,
+              warnings: data.warnings,
+              message: data.message,
+            });
+          }
+        })
+        .catch(() => undefined);
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   function startEditInstructions() {
     setInstructionsDraft(instructions);
     setEditingInstructions(true);
@@ -105,6 +137,35 @@ export default function PriceBookPage() {
   function cancelEditInstructions() {
     setInstructionsDraft(instructions);
     setEditingInstructions(false);
+  }
+
+  function startEditTemplate() {
+    setQuoteTemplateDraft(quoteTemplate);
+    setEditingTemplate(true);
+  }
+
+  function cancelEditTemplate() {
+    setQuoteTemplateDraft(quoteTemplate);
+    setEditingTemplate(false);
+  }
+
+  async function submitTemplate() {
+    setSavingTemplate(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/price-book", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quoteTemplate: quoteTemplateDraft }),
+      });
+      if (!response.ok) throw new Error("Could not update the quote template.");
+      setQuoteTemplate(quoteTemplateDraft);
+      setEditingTemplate(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update.");
+    } finally {
+      setSavingTemplate(false);
+    }
   }
 
   async function submitInstructions() {
@@ -211,6 +272,44 @@ export default function PriceBookPage() {
     }
   }
 
+  function applyPriceBookResponse(data: {
+    items: PriceItem[];
+    source?: string;
+    sources?: PriceBookSource[];
+    warnings?: string[];
+    message?: string;
+  }) {
+    setItems(data.items);
+    savedItemsRef.current = JSON.stringify(data.items);
+    setLastSource(data.source || null);
+    setSources(data.sources ?? []);
+    setWarnings(data.warnings ?? []);
+    setEditingIndex(null);
+    setDraft(null);
+    setInviteQuote(true);
+    setMessage(
+      data.message ||
+        `Price book updated. Quinsta now understands ${data.items.length} lines. Run an example quote with the new rules.`,
+    );
+  }
+
+  async function readJson(response: Response) {
+    const text = await response.text();
+    try {
+      return JSON.parse(text) as {
+        items?: PriceItem[];
+        source?: string;
+        sources?: PriceBookSource[];
+        warnings?: string[];
+        message?: string;
+        error?: string;
+        changed?: boolean;
+      };
+    } catch {
+      throw new Error("Upload failed. Try another file.");
+    }
+  }
+
   async function uploadFiles(fileList: FileList | File[]) {
     const files = Array.from(fileList);
     if (files.length === 0) return;
@@ -218,32 +317,83 @@ export default function PriceBookPage() {
     setMessage(null);
     setError(null);
     setWarnings([]);
+    setInviteQuote(false);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
     try {
       const body = new FormData();
       for (const file of files) body.append("file", file);
       const response = await fetch("/api/price-book/upload", {
         method: "POST",
         body,
+        signal: controller.signal,
       });
-      const data = await response.json();
-      if (!response.ok) {
+      const data = await readJson(response);
+      if (!response.ok || !data.items) {
         throw new Error(data.error || "Upload failed.");
       }
-      setItems(data.items);
-      savedItemsRef.current = JSON.stringify(data.items);
-      setLastSource(data.source || files.map((file) => file.name).join(", "));
-      setWarnings(data.warnings ?? []);
-      setEditingIndex(null);
-      setDraft(null);
-      setMessage(
-        data.message ||
-          `Price book updated from ${files.length} file${files.length === 1 ? "" : "s"} (${data.items.length} lines).`,
-      );
+      applyPriceBookResponse({
+        items: data.items,
+        source: data.source,
+        sources: data.sources,
+        warnings: data.warnings,
+        message: data.message,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed.");
+      setError(
+        err instanceof Error && err.name === "AbortError"
+          ? "Upload timed out. Try a smaller file, or Excel/CSV instead of a photo."
+          : err instanceof Error
+            ? err.message
+            : "Upload failed.",
+      );
     } finally {
+      clearTimeout(timeout);
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function addDriveLink() {
+    const url = driveUrl.trim();
+    if (!url) return;
+    setUploading(true);
+    setMessage(null);
+    setError(null);
+    setWarnings([]);
+    setInviteQuote(false);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    try {
+      const response = await fetch("/api/price-book/link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+        signal: controller.signal,
+      });
+      const data = await readJson(response);
+      if (!response.ok || !data.items) {
+        throw new Error(data.error || "Could not read that Google link.");
+      }
+      applyPriceBookResponse({
+        items: data.items,
+        source: data.source,
+        sources: data.sources,
+        warnings: data.warnings,
+        message: data.message,
+      });
+      setDriveUrl("");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.name === "AbortError"
+          ? "That Google link timed out."
+          : err instanceof Error
+            ? err.message
+            : "Could not read that Google link.",
+      );
+    } finally {
+      clearTimeout(timeout);
+      setUploading(false);
     }
   }
 
@@ -337,6 +487,74 @@ export default function PriceBookPage() {
                 </div>
               </div>
 
+              <div className="space-y-3 border-b border-primary/25 pb-8">
+                <h2 className="font-display text-xl font-semibold">
+                  Quote example template
+                </h2>
+                <div className="space-y-2 text-sm text-base-content/75">
+                  <p>
+                    This is the example Quinsta follows when it writes a quote.
+                    Use placeholders for the job, line items, total, assumptions,
+                    and exclusions.
+                  </p>
+                  <p>
+                    After you change source files, run an example quote and
+                    check that the email matches this template.
+                  </p>
+                </div>
+                {editingTemplate ? (
+                  <textarea
+                    className="textarea textarea-bordered min-h-36 w-full text-sm"
+                    value={quoteTemplateDraft}
+                    onChange={(e) => setQuoteTemplateDraft(e.target.value)}
+                    placeholder="Quote: {{quoteName}}"
+                    autoFocus
+                  />
+                ) : (
+                  <div className="min-h-36 rounded-lg border border-base-300 px-3 py-3">
+                    <p className="whitespace-pre-wrap text-sm text-base-content/90">
+                      {quoteTemplate.trim()
+                        ? quoteTemplate
+                        : "No template yet. Click Edit to add the quote example Quinsta should follow."}
+                    </p>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {editingTemplate ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={savingTemplate}
+                        onClick={() => void submitTemplate()}
+                      >
+                        {savingTemplate ? (
+                          <span className="loading loading-spinner loading-sm" />
+                        ) : (
+                          "Submit"
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={savingTemplate}
+                        onClick={cancelEditTemplate}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={startEditTemplate}
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div
                 className="space-y-3"
                 onDragOver={(e) => {
@@ -355,13 +573,13 @@ export default function PriceBookPage() {
                 <h2 className="font-display text-xl font-semibold">Files</h2>
                 <div className="space-y-2 text-sm text-base-content/75">
                   <p>
-                    Add one or more files. A price list is enough to start.
-                    You can also add extra sheets, PDFs, notes, or photos that
-                    belong with the price book.
+                    Add Excel, PDF, JPG, a Google Doc, a Google Sheet, or a
+                    Google Drive link. A price list is enough to start.
                   </p>
                   <p>
-                    Quinsta reads each file and applies priced lines to the
-                    cards on the right. There is no separate save step.
+                    Quinsta rereads the source files, rethinks the prices, and
+                    updates What Quinsta understood. There is no separate save
+                    step.
                   </p>
                 </div>
                 <input
@@ -369,7 +587,7 @@ export default function PriceBookPage() {
                   type="file"
                   className="hidden"
                   multiple
-                  accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,image/*,.jpg,.jpeg,.png,.webp,.heic"
+                  accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
                   onChange={(e) => {
                     if (e.target.files?.length) void uploadFiles(e.target.files);
                   }}
@@ -383,7 +601,9 @@ export default function PriceBookPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="text-sm text-base-content/90">
-                          {lastSource}
+                          {sources.length > 0
+                            ? sources.map((source) => source.name).join(", ")
+                            : lastSource}
                         </p>
                         <p className="mt-2 text-sm text-base-content/70">
                           Quinsta mapped {items.length} line
@@ -421,11 +641,41 @@ export default function PriceBookPage() {
                     )}
                   </button>
                 </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    className="input input-bordered w-full"
+                    value={driveUrl}
+                    onChange={(e) => setDriveUrl(e.target.value)}
+                    placeholder="Paste a Google Doc, Sheet, or Drive link"
+                    disabled={uploading}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary sm:w-auto"
+                    disabled={uploading || !driveUrl.trim()}
+                    onClick={() => void addDriveLink()}
+                  >
+                    Add link
+                  </button>
+                </div>
+                {uploading ? (
+                  <div className="flex items-center gap-2 text-sm text-base-content/75">
+                    <span className="loading loading-spinner loading-sm text-primary" />
+                    Reading files and updating What Quinsta understood…
+                  </div>
+                ) : null}
               </div>
 
               {message && (
                 <div className="alert alert-success text-sm">
-                  <span>{message}</span>
+                  <div className="space-y-2">
+                    <span>{message}</span>
+                    {inviteQuote ? (
+                      <a className="link link-primary" href="/quote">
+                        Run an example quote
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               )}
               {warnings.length > 0 && (
@@ -460,6 +710,12 @@ export default function PriceBookPage() {
                 </div>
               </div>
               <div className="mt-4 space-y-3">
+                {uploading ? (
+                  <div className="flex items-center gap-2 py-6 text-sm text-base-content/75">
+                    <span className="loading loading-spinner loading-md text-primary" />
+                    Updating prices from the new files…
+                  </div>
+                ) : null}
                 {editingIndex === -1 && draft ? (
                   <div className="rounded-xl border border-primary/40 p-4">
                     <div className="grid gap-3">
