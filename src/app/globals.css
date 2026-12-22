@@ -6,7 +6,7 @@
 [data-theme="quinsta"] {
   --page-glow: radial-gradient(
       1200px 600px at 10% -10%,
-      rgba(27, 122, 56, 0.18),
+      rgba(112, 86, 0, 0.18),
       transparent 55%
     ),
     radial-gradient(
@@ -20,7 +20,7 @@
 [data-theme="quinsta-dark"] {
   --page-glow: radial-gradient(
       1000px 520px at 12% -8%,
-      rgba(62, 207, 106, 0.18),
+      rgba(245, 197, 24, 0.18),
       transparent 55%
     ),
     radial-gradient(
@@ -50,17 +50,17 @@ body {
 
 .lawn-grid {
   background-image: linear-gradient(
-      rgba(62, 207, 106, 0.1) 1px,
+      rgba(245, 197, 24, 0.1) 1px,
       transparent 1px
     ),
-    linear-gradient(90deg, rgba(62, 207, 106, 0.1) 1px, transparent 1px);
+    linear-gradient(90deg, rgba(245, 197, 24, 0.1) 1px, transparent 1px);
   background-size: 28px 28px;
 }
 
 [data-theme="quinsta"] .lawn-grid {
   background-image: linear-gradient(
-      rgba(27, 122, 56, 0.06) 1px,
+      rgba(112, 86, 0, 0.06) 1px,
       transparent 1px
     ),
-    linear-gradient(90deg, rgba(27, 122, 56, 0.06) 1px, transparent 1px);
+    linear-gradient(90deg, rgba(112, 86, 0, 0.06) 1px, transparent 1px);
 }

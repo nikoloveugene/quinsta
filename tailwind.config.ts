@@ -20,8 +20,8 @@ const config: Config = {
     themes: [
       {
         "quinsta-dark": {
-          primary: "#3ECF6A",
-          "primary-content": "#07140b",
+          primary: "#F5C518",
+          "primary-content": "#1a1404",
           secondary: "#8fa894",
           "secondary-content": "#0c140e",
           accent: "#d4923f",
@@ -40,7 +40,7 @@ const config: Config = {
       },
       {
         quinsta: {
-          primary: "#1B7A38",
+          primary: "#705600",
           "primary-content": "#ffffff",
           secondary: "#3d5a40",
           "secondary-content": "#f4faf5",

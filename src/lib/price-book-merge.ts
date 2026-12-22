@@ -5,20 +5,27 @@ export function mergePriceBookItems(
   incoming: PriceItem[],
 ): PriceItem[] {
   const next = existing.map((item) => ({ ...item }));
+  const newcomers: PriceItem[] = [];
   const indexBySku = new Map(next.map((item, index) => [item.sku, index]));
+
+  function remember(item: PriceItem) {
+    newcomers.push(item);
+    indexBySku.set(item.sku, -1);
+  }
 
   for (const item of incoming) {
     const currentIndex = indexBySku.get(item.sku);
     if (currentIndex == null) {
-      indexBySku.set(item.sku, next.length);
-      next.push(item);
+      remember(item);
       continue;
     }
 
-    const current = next[currentIndex];
-    if (current.name.trim().toLowerCase() === item.name.trim().toLowerCase()) {
-      next[currentIndex] = item;
-      continue;
+    if (currentIndex >= 0) {
+      const current = next[currentIndex];
+      if (current.name.trim().toLowerCase() === item.name.trim().toLowerCase()) {
+        next[currentIndex] = item;
+        continue;
+      }
     }
 
     let suffix = 2;
@@ -27,11 +34,10 @@ export function mergePriceBookItems(
       suffix += 1;
       sku = `${item.sku}-${suffix}`;
     }
-    indexBySku.set(sku, next.length);
-    next.push({ ...item, sku });
+    remember({ ...item, sku });
   }
 
-  return next;
+  return [...newcomers, ...next];
 }
 
 export function joinSources(existing: string, added: string[]): string {

@@ -173,7 +173,7 @@ export default function PriceBookPage() {
 
   function startAddItem() {
     setOpenMenuIndex(null);
-    setEditingIndex(items.length);
+    setEditingIndex(-1);
     setDraft({
       sku: `ITEM-${items.length + 1}`,
       name: "",
@@ -201,8 +201,8 @@ export default function PriceBookPage() {
               .filter(Boolean),
     };
     const next =
-      editingIndex >= items.length
-        ? [...items, cleaned]
+      editingIndex === -1
+        ? [cleaned, ...items]
         : items.map((item, i) => (i === editingIndex ? cleaned : item));
     const ok = await persistItems(next);
     if (ok) {
@@ -460,6 +460,102 @@ export default function PriceBookPage() {
                 </div>
               </div>
               <div className="mt-4 space-y-3">
+                {editingIndex === -1 && draft ? (
+                  <div className="rounded-xl border border-primary/40 p-4">
+                    <div className="grid gap-3">
+                      <label className="form-control w-full">
+                        <span className="label-text mb-1">Name</span>
+                        <input
+                          className="input input-bordered input-sm"
+                          value={draft.name}
+                          autoFocus
+                          onChange={(e) =>
+                            setDraft({ ...draft, name: e.target.value })
+                          }
+                        />
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">SKU</span>
+                          <input
+                            className="input input-bordered input-sm font-mono"
+                            value={draft.sku}
+                            onChange={(e) =>
+                              setDraft({ ...draft, sku: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Category</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            value={draft.category}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                category: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Price</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="0.01"
+                            value={
+                              Number.isFinite(draft.price) ? draft.price : 0
+                            }
+                            onChange={(e) => {
+                              const price = Number.parseFloat(e.target.value);
+                              setDraft({
+                                ...draft,
+                                price: Number.isFinite(price) ? price : 0,
+                              });
+                            }}
+                          />
+                        </label>
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Unit</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            value={draft.unit}
+                            onChange={(e) =>
+                              setDraft({ ...draft, unit: e.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingItems}
+                          onClick={() => void saveEdit()}
+                        >
+                          {savingItems ? (
+                            <span className="loading loading-spinner loading-xs" />
+                          ) : (
+                            "Save"
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={savingItems}
+                          onClick={cancelEdit}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
                 {items.map((item, index) => {
                   const isEditing = editingIndex === index && draft;
 
@@ -626,101 +722,6 @@ export default function PriceBookPage() {
                     </div>
                   );
                 })}
-                {editingIndex === items.length && draft ? (
-                  <div className="rounded-xl border border-primary/40 p-4">
-                    <div className="grid gap-3">
-                      <label className="form-control w-full">
-                        <span className="label-text mb-1">Name</span>
-                        <input
-                          className="input input-bordered input-sm"
-                          value={draft.name}
-                          onChange={(e) =>
-                            setDraft({ ...draft, name: e.target.value })
-                          }
-                        />
-                      </label>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="form-control w-full">
-                          <span className="label-text mb-1">SKU</span>
-                          <input
-                            className="input input-bordered input-sm font-mono"
-                            value={draft.sku}
-                            onChange={(e) =>
-                              setDraft({ ...draft, sku: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label className="form-control w-full">
-                          <span className="label-text mb-1">Category</span>
-                          <input
-                            className="input input-bordered input-sm"
-                            value={draft.category}
-                            onChange={(e) =>
-                              setDraft({
-                                ...draft,
-                                category: e.target.value,
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="form-control w-full">
-                          <span className="label-text mb-1">Price</span>
-                          <input
-                            className="input input-bordered input-sm"
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="0.01"
-                            value={
-                              Number.isFinite(draft.price) ? draft.price : 0
-                            }
-                            onChange={(e) => {
-                              const price = Number.parseFloat(e.target.value);
-                              setDraft({
-                                ...draft,
-                                price: Number.isFinite(price) ? price : 0,
-                              });
-                            }}
-                          />
-                        </label>
-                        <label className="form-control w-full">
-                          <span className="label-text mb-1">Unit</span>
-                          <input
-                            className="input input-bordered input-sm"
-                            value={draft.unit}
-                            onChange={(e) =>
-                              setDraft({ ...draft, unit: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={savingItems}
-                          onClick={() => void saveEdit()}
-                        >
-                          {savingItems ? (
-                            <span className="loading loading-spinner loading-xs" />
-                          ) : (
-                            "Save"
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          disabled={savingItems}
-                          onClick={cancelEdit}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
               </div>
             </section>
           </div>
