@@ -1,0 +1,160 @@
+import { NextResponse } from "next/server";
+import {
+  OPENING_MESSAGE,
+  decideConversationTurn,
+  writeQuoteFromConversation,
+} from "@/lib/conversation";
+import { sendQuoteEmails, sendUnpricedFollowUp } from "@/lib/email";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { isAllowedSiteKey } from "@/lib/site-key";
+import { readStore, updateStore } from "@/lib/store";
+import type { ConversationMessage, Quote } from "@/lib/types";
+
+export async function GET() {
+  return NextResponse.json({
+    status: "ask",
+    reply: OPENING_MESSAGE,
+  });
+}
+
+export async function POST(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
+  const body = (await request.json()) as {
+    siteKey?: string;
+    messages?: ConversationMessage[];
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    followUp?: boolean;
+  };
+
+  const store = await readStore();
+  if (!isAllowedSiteKey(body.siteKey, store.settings)) {
+    return NextResponse.json({ error: "Invalid site key." }, { status: 403 });
+  }
+
+  const messages = Array.isArray(body.messages)
+    ? body.messages
+        .filter(
+          (message) =>
+            message &&
+            (message.role === "assistant" || message.role === "customer") &&
+            typeof message.content === "string",
+        )
+        .map((message) => ({
+          role: message.role,
+          content: message.content.trim(),
+        }))
+        .filter((message) => message.content.length > 0)
+    : [];
+
+  const decision = await decideConversationTurn(
+    messages,
+    store.priceBook,
+    store.settings,
+  );
+
+  const customerName = body.customerName?.trim() ?? "";
+  const customerEmail = body.customerEmail?.trim() ?? "";
+  const customerPhone = body.customerPhone?.trim() ?? "";
+
+  if (decision.status === "cannot_price") {
+    if (body.followUp) {
+      if (!customerName || !customerEmail) {
+        return NextResponse.json(
+          { error: "Name and email are required for a follow-up." },
+          { status: 400 },
+        );
+      }
+      await sendUnpricedFollowUp({
+        customerName,
+        customerEmail,
+        customerPhone,
+        jobDescription: decision.jobDescription,
+        settings: store.settings,
+      });
+      return NextResponse.json({
+        status: "cannot_price",
+        reply:
+          "The shop has your request. No estimate was sent, because this job is not on the price list.",
+        followUpSent: true,
+        jobDescription: decision.jobDescription,
+      });
+    }
+
+    return NextResponse.json({
+      status: "cannot_price",
+      reply: decision.reply,
+      jobDescription: decision.jobDescription,
+    });
+  }
+
+  if (decision.status !== "need_contact") {
+    return NextResponse.json({
+      status: decision.status,
+      reply: decision.reply,
+      jobDescription: decision.jobDescription,
+    });
+  }
+
+  if (!customerName || !customerEmail) {
+    return NextResponse.json({
+      status: "need_contact",
+      reply: decision.reply,
+      jobDescription: decision.jobDescription,
+    });
+  }
+
+  const draft = await writeQuoteFromConversation(
+    {
+      customerName,
+      customerEmail,
+      customerPhone,
+      jobDescription: decision.jobDescription,
+    },
+    store.priceBook,
+    store.settings.instructions,
+  );
+
+  if (!draft) {
+    return NextResponse.json({
+      status: "cannot_price",
+      reply:
+        "This job is not on the price list, so I cannot give a number. Leave your name and email if you want the shop to follow up.",
+      jobDescription: decision.jobDescription,
+    });
+  }
+
+  const quote: Quote = {
+    ...draft,
+    id: `qt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    createdAt: new Date().toISOString(),
+    status: "sent",
+    conversation: [
+      { role: "assistant", content: OPENING_MESSAGE },
+      ...messages,
+      { role: "assistant", content: decision.reply },
+    ],
+  };
+
+  await updateStore((current) => ({
+    ...current,
+    quotes: [quote, ...current.quotes],
+    settings: {
+      ...current.settings,
+      approvalMode: "instant",
+    },
+  }));
+
+  await sendQuoteEmails(quote, store.settings);
+
+  return NextResponse.json({
+    status: "quoted",
+    reply:
+      "Your estimate is ready and on its way to your email. The shop got a copy too.",
+    quote,
+    jobDescription: decision.jobDescription,
+  });
+}

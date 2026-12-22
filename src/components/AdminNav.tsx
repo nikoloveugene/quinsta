@@ -9,7 +9,7 @@ const links = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/price-book", label: "Price book" },
   { href: "/admin/inbox", label: "Quotes" },
-  { href: "/admin/embed", label: "Embed" },
+  { href: "/admin/embed", label: "Share" },
   { href: "/admin/emails", label: "Emails" },
 ];
 

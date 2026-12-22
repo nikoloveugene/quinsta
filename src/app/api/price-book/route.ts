@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import {
   DEFAULT_SETTINGS,
   SAMPLE_PRICE_BOOK,
@@ -38,6 +39,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   const body = (await request.json()) as {
     raw?: string;
     items?: PriceItem[];

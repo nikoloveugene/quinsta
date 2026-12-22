@@ -196,6 +196,43 @@ export async function emailOwnerDraft(
   return emailOwnerNotice(quote, settings);
 }
 
+export async function sendUnpricedFollowUp(opts: {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  jobDescription: string;
+  settings: BusinessSettings;
+}): Promise<EmailRecord> {
+  const body = [
+    `${opts.customerName} asked for a price that is not on the price book.`,
+    `Email: ${opts.customerEmail}`,
+    opts.customerPhone ? `Phone: ${opts.customerPhone}` : "",
+    "",
+    "Job:",
+    opts.jobDescription,
+    "",
+    "Quinsta did not invent a number. Follow up if you want to quote this job.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const content = {
+    to: opts.settings.ownerEmail,
+    subject: `Price request from ${opts.customerName} — not on the price book`,
+    body,
+  };
+  const provider = await sendViaResend({
+    ...content,
+    from: opts.settings.fromEmail,
+  });
+
+  return recordEmail({
+    ...content,
+    kind: "owner_notice",
+    provider,
+  });
+}
+
 export async function emailCustomerEstimate(
   quote: Quote,
   settings: BusinessSettings,

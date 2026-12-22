@@ -258,7 +258,7 @@ export default function PriceBookPage() {
                     className="textarea textarea-bordered min-h-36 w-full text-sm"
                     value={instructionsDraft}
                     onChange={(e) => setInstructionsDraft(e.target.value)}
-                    placeholder="Example: Do not invent prices. If size is unclear, assume a typical job and say so. Never discount labor. Add a trip fee outside the service area. Refuse a firm number for custom work that needs a site visit."
+                    placeholder="Example: Do not invent prices. If a quantity or size is missing, ask for it. Never discount labor. Add a trip fee outside the service area. Refuse a firm number for custom work that needs a site visit."
                     autoFocus
                   />
                 ) : (

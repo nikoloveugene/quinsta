@@ -1,16 +1,14 @@
 import { AdminNav } from "@/components/AdminNav";
+import { getAppOrigin } from "@/lib/app-url";
 import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmbedPage() {
   const store = await readStore();
-  const snippet = `<!-- Quinsta instant estimate widget -->
-<script
-  src="${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:4317"}/widget.js"
-  data-site-key="${store.settings.siteKey}"
-  defer
-></script>`;
+  const origin = await getAppOrigin();
+  const hostedLink = `${origin}/quote`;
+  const snippet = `<script src="${origin}/widget.js" data-site-key="${store.settings.siteKey}" defer></script>`;
 
   return (
     <div className="min-h-screen">
@@ -18,35 +16,44 @@ export default async function EmbedPage() {
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:py-8">
         <div>
           <h1 className="font-display text-2xl font-semibold sm:text-3xl">
-            Embed
+            Share
           </h1>
           <p className="mt-1 text-sm text-base-content/70 sm:text-base">
-            Paste this on your site, or use the demo page for local testing.
+            Customers use one hosted page. Open it from your website or from a
+            bio link.
           </p>
         </div>
 
-        <section className="rounded-2xl border border-base-300 bg-base-100 p-5">
-          <h2 className="font-display text-xl font-semibold">Site key</h2>
-          <code className="mt-3 block break-all rounded-lg bg-base-200 px-3 py-2 font-mono text-xs sm:text-sm">
-            {store.settings.siteKey}
-          </code>
-        </section>
-
-        <section className="rounded-2xl border border-base-300 bg-base-100 p-5">
-          <h2 className="font-display text-xl font-semibold">Script snippet</h2>
-          <p className="mt-2 text-sm text-base-content/65">
-            For this first slice, the hosted demo at{" "}
-            <a className="link link-primary" href="/demo">
-              /demo
-            </a>{" "}
-            embeds the React widget directly. The script tag below is the
-            install shape for customer sites;{" "}
-            <code className="text-xs">/widget.js</code> serves a lightweight
-            bootstrap that opens the demo flow.
+        <section className="space-y-3">
+          <h2 className="font-display text-xl font-semibold">Website snippet</h2>
+          <p className="text-sm text-base-content/70">
+            Paste this one line on your site. It adds a Get estimate button that
+            opens the hosted page.
           </p>
-          <pre className="mt-4 overflow-x-auto rounded-xl bg-neutral p-3 text-xs text-neutral-content sm:p-4 sm:text-sm">
+          <pre className="overflow-x-auto rounded-xl bg-neutral p-3 text-xs text-neutral-content sm:p-4 sm:text-sm">
             <code>{snippet}</code>
           </pre>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="font-display text-xl font-semibold">Bio link</h2>
+          <p className="text-sm text-base-content/70">
+            Put this link in an Instagram or Facebook bio. It opens the same
+            hosted page.
+          </p>
+          <code className="block break-all rounded-lg bg-base-200 px-3 py-2 font-mono text-xs sm:text-sm">
+            {hostedLink}
+          </code>
+          <a className="btn btn-outline btn-sm" href="/quote">
+            Open hosted page
+          </a>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="font-display text-xl font-semibold">Site key</h2>
+          <code className="block break-all rounded-lg bg-base-200 px-3 py-2 font-mono text-xs sm:text-sm">
+            {store.settings.siteKey}
+          </code>
         </section>
       </main>
     </div>

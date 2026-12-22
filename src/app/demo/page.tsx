@@ -1,5 +1,4 @@
 import { PersonaSwitch } from "@/components/PersonaSwitch";
-import { QuoteWidget } from "@/components/QuoteWidget";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { readStore } from "@/lib/store";
 
@@ -17,7 +16,7 @@ export default async function DemoPage() {
               {store.settings.businessName}
             </p>
             <p className="text-xs text-base-content/60 sm:text-sm">
-              Demo customer site
+              Sample shop website
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -27,24 +26,34 @@ export default async function DemoPage() {
         </div>
       </div>
 
-      <section className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:gap-10 sm:py-12 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-        <div>
-          <h1 className="font-display text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">
-            Request a job estimate
-          </h1>
-          <p className="mt-4 max-w-xl text-base-content/75">
-            This demo uses a sample shop price book (lawn care packages). Tell
-            us what you need. You get an estimate by email right away. The shop
-            gets a copy at the same time.
-          </p>
-          <ul className="mt-8 space-y-2 text-sm text-base-content/80">
-            <li>• Sample packages: weekly and biweekly mowing</li>
-            <li>• Sample packages: spring and fall cleanup</li>
-            <li>• Sample add-ons: mulch, edging, fertilizer, shrub trim</li>
-          </ul>
-        </div>
-        <QuoteWidget siteKey={store.settings.siteKey} />
+      <section className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
+        <h1 className="font-display text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">
+          Request a job estimate
+        </h1>
+        <p className="mt-4 max-w-xl text-base-content/75">
+          This sample shop site loads the one-line snippet. The Get estimate
+          button opens the hosted page, which asks the missing questions and
+          writes the estimate from the price list.
+        </p>
+        <ul className="mt-8 space-y-2 text-sm text-base-content/80">
+          <li>Sample packages: weekly and biweekly mowing</li>
+          <li>Sample packages: spring and fall cleanup</li>
+          <li>Sample add-ons: mulch, edging, fertilizer, shrub trim</li>
+        </ul>
+        <p className="mt-8 text-sm text-base-content/70">
+          Use the Get estimate button in the corner, or open the{" "}
+          <a className="link link-primary" href="/quote">
+            hosted page
+          </a>{" "}
+          directly.
+        </p>
       </section>
+
+      <script
+        src="/widget.js"
+        data-site-key={store.settings.siteKey}
+        defer
+      />
     </main>
   );
 }

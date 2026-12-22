@@ -25,8 +25,8 @@ export default async function InboxPage() {
         {store.quotes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-base-300 bg-base-100 p-8 text-center sm:p-10">
             <p className="text-base-content/70">No quotes yet.</p>
-            <Link href="/demo" className="btn btn-primary mt-4 w-full sm:w-auto">
-              Generate a demo quote
+            <Link href="/quote" className="btn btn-primary mt-4 w-full sm:w-auto">
+              Open the hosted page
             </Link>
           </div>
         ) : (

@@ -1,6 +1,13 @@
 # Quinsta
 
-AI instant quote widget for any business with a price book. Customers describe a job on your site and get a price-book estimate by email right away. The owner gets a copy and can check quotes in admin.
+AI instant quote page for any business with a price book. One hosted page asks the customer the missing questions, writes an estimate from the shop price book and owner instructions, and emails the customer right away. The owner gets a copy.
+
+The same page is reached two ways:
+
+1. One line of code on a shop website.
+2. A link the owner can put in an Instagram or Facebook bio.
+
+If the price book cannot price the job, Quinsta does not invent a number.
 
 The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) so you can try the flow immediately. That is example data, not the product category.
 
@@ -26,12 +33,13 @@ App: [http://127.0.0.1:4317](http://127.0.0.1:4317)
 | Route | Purpose |
 |---|---|
 | `/` | Product landing |
+| `/quote` | Hosted customer conversation and estimate page |
 | `/admin` | Owner overview |
 | `/admin/price-book` | Upload price list + owner instructions |
 | `/admin/inbox` | Quotes sent to customers (quality check) |
-| `/admin/embed` | Script snippet |
+| `/admin/embed` | Website snippet and bio link |
 | `/admin/emails` | Mock / logged emails |
-| `/demo` | Customer widget demo |
+| `/demo` | Sample shop website with the one-line snippet |
 
 ### Optional env
 

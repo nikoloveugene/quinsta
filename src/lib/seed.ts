@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   disclaimer:
     "This is a non-binding estimate. Final price may change after a site visit.",
   instructions:
-    "Prefer package SKUs when the job matches weekly or seasonal work. Add mulch and cleanup as line items when mentioned. Do not invent prices. If lawn size is unclear, assume a typical suburban lot (about 5,000 sq ft) and note that assumption. Never discount labor. Exclude tree removal and hardscape unless listed in the price book.",
+    "Prefer package SKUs when the job matches weekly or seasonal work. Add mulch and cleanup as line items when mentioned. Do not invent prices. If a quantity or size needed to price the job is missing, ask for it while the customer is still on the page. If the job is not on the price book, do not quote a number. Never discount labor. Exclude tree removal and hardscape unless listed in the price book.",
   siteKey: "qs_demo_quinsta",
   approvalMode: "instant",
 };

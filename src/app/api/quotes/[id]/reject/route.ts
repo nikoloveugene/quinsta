@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   const { id } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
     ownerNote?: string;

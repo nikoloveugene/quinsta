@@ -15,7 +15,7 @@ export function PersonaSwitch({ current }: { current: PersonaKind }) {
         Admin view
       </Link>
       <Link
-        href="/demo"
+        href="/quote"
         className={`btn btn-sm join-item gap-2 pl-1.5 ${
           current === "customer" ? "btn-primary" : "btn-ghost"
         }`}

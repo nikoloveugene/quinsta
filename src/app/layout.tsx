@@ -16,7 +16,7 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "Quinsta — Instant estimates from your price book",
   description:
-    "AI instant quote widget for any business with a price book. Estimates emailed to the customer and the owner.",
+    "Hosted quote page for any business with a price book. Customers answer a few questions and get an estimate by email.",
 };
 
 const themeBootScript = `(() => {

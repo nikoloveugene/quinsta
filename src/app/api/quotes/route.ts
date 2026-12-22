@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { sendQuoteEmails } from "@/lib/email";
 import { generateQuote } from "@/lib/quote-engine";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { isAllowedSiteKey } from "@/lib/site-key";
 import { readStore, updateStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
@@ -13,6 +15,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   const body = (await request.json()) as {
     customerName?: string;
     customerEmail?: string;
@@ -35,12 +40,7 @@ export async function POST(request: Request) {
 
   const store = await readStore();
 
-  const allowedSiteKeys = new Set([
-    store.settings.siteKey,
-    "qs_demo_quinsta",
-    "qs_demo_landscaping", // legacy embed snippets
-  ]);
-  if (body.siteKey && !allowedSiteKeys.has(body.siteKey)) {
+  if (!isAllowedSiteKey(body.siteKey, store.settings)) {
     return NextResponse.json({ error: "Invalid site key." }, { status: 403 });
   }
 
@@ -49,6 +49,16 @@ export async function POST(request: Request) {
     store.priceBook,
     store.settings.instructions,
   );
+
+  if (!draft) {
+    return NextResponse.json(
+      {
+        error:
+          "This job cannot be priced from the price book. No estimate was created.",
+      },
+      { status: 422 },
+    );
+  }
 
   const quote: Quote = {
     ...draft,
@@ -62,12 +72,10 @@ export async function POST(request: Request) {
     quotes: [quote, ...current.quotes],
     settings: {
       ...current.settings,
-      // Keep product default: instant quotes to the customer
       approvalMode: "instant",
     },
   }));
 
-  // One store write for both customer + owner copies (avoids losing one side).
   await sendQuoteEmails(quote, store.settings);
 
   return NextResponse.json({

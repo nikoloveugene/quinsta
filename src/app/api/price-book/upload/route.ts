@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ingestPriceBookFile } from "@/lib/ingest";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -7,6 +8,9 @@ export const runtime = "nodejs";
 const MAX_BYTES = 12 * 1024 * 1024;
 
 export async function POST(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   try {
     const form = await request.formData();
     const file = form.get("file");

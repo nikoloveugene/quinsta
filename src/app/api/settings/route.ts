@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { readStore, updateStore } from "@/lib/store";
 
 export async function GET() {
@@ -15,6 +16,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   const body = (await request.json()) as Partial<{
     businessName: string;
     ownerEmail: string;

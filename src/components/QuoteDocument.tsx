@@ -37,10 +37,26 @@ export function QuoteDocument({
           </div>
           <div className="sm:col-span-2">
             <dt className="text-base-content/55">Job</dt>
-            <dd className="mt-1">{quote.jobDescription}</dd>
+            <dd className="mt-1 whitespace-pre-wrap">{quote.jobDescription}</dd>
           </div>
         </dl>
       </section>
+
+      {quote.conversation && quote.conversation.length > 0 ? (
+        <section className="rounded-2xl border border-base-300 bg-base-100 p-5">
+          <h2 className="font-display text-xl font-semibold">Conversation</h2>
+          <ol className="mt-3 space-y-2 text-sm">
+            {quote.conversation.map((message, index) => (
+              <li key={`${message.role}-${index}`}>
+                <span className="text-base-content/55">
+                  {message.role === "assistant" ? "Quinsta" : "Customer"}:
+                </span>{" "}
+                {message.content}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-base-300 bg-base-100 p-5">
         <h2 className="font-display text-xl font-semibold">Line items</h2>

@@ -72,14 +72,14 @@ export default async function AdminHomePage() {
               <li>
                 Copy the{" "}
                 <Link className="link link-primary" href="/admin/embed">
-                  embed snippet
+                  website snippet or bio link
                 </Link>
                 .
               </li>
               <li>
-                Generate a quote on the{" "}
-                <Link className="link link-primary" href="/demo">
-                  demo page
+                Try the conversation on the{" "}
+                <Link className="link link-primary" href="/quote">
+                  hosted page
                 </Link>
                 .
               </li>
@@ -105,7 +105,7 @@ export default async function AdminHomePage() {
           </div>
           {store.quotes.length === 0 ? (
             <p className="text-sm text-base-content/60">
-              No quotes yet. Use the customer demo to create one.
+              No quotes yet. Use the hosted page to create one.
             </p>
           ) : (
             <div className="overflow-x-auto">

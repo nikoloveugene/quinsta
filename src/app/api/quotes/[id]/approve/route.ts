@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { emailCustomerEstimate } from "@/lib/email";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { readStore, updateStore } from "@/lib/store";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
   const { id } = await context.params;
   const store = await readStore();
   const quote = store.quotes.find((q) => q.id === id);

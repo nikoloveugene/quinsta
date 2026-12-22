@@ -27,6 +27,11 @@ export type QuoteLineItem = {
   lineTotal: number;
 };
 
+export type ConversationMessage = {
+  role: "assistant" | "customer";
+  content: string;
+};
+
 export type QuoteStatus = "pending_approval" | "approved" | "rejected" | "sent";
 
 export type Quote = {
@@ -44,6 +49,7 @@ export type Quote = {
   exclusions: string[];
   generationMode: "mock" | "openai" | "anthropic";
   ownerNote?: string;
+  conversation?: ConversationMessage[];
 };
 
 export type EmailRecord = {

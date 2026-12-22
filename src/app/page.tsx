@@ -13,11 +13,12 @@ export default function HomePage() {
           Quinsta
         </p>
         <h1 className="max-w-3xl font-display text-4xl font-semibold leading-tight text-base-content sm:text-5xl md:text-6xl">
-          Instant estimates for your website
+          Instant estimates from one hosted page
         </h1>
         <p className="mt-5 max-w-2xl text-base text-base-content/75 sm:text-lg">
-          Upload your price book. Customers describe the job and get an estimate
-          by email right away. You get a copy so you can check the result.
+          Upload your price book. Customers answer a few questions on the hosted
+          page and get an estimate by email right away. You get a copy so you
+          can check the result.
         </p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <Link
@@ -28,7 +29,7 @@ export default function HomePage() {
             Admin view
           </Link>
           <Link
-            href="/demo"
+            href="/quote"
             className="btn btn-outline w-full gap-2 sm:w-auto"
           >
             <PersonaAvatar persona="customer" size="md" />
@@ -46,8 +47,8 @@ export default function HomePage() {
               body: "Every customer quote lands in your inbox so you can check it.",
             },
             {
-              title: "Script embed",
-              body: "One snippet on your site. No CRM required.",
+              title: "Two ways in",
+              body: "One line on your website, or a link in an Instagram or Facebook bio.",
             },
           ].map((item) => (
             <div key={item.title} className="border-t border-primary/30 pt-4">

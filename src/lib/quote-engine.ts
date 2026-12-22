@@ -7,12 +7,130 @@ export type QuoteRequestInput = {
   jobDescription: string;
 };
 
-function tokenize(text: string): string[] {
+export type GroundedQuote = Omit<Quote, "id" | "createdAt" | "status">;
+
+const WORD_NUMBERS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+const WHOLE_JOB_UNITS = new Set([
+  "job",
+  "visit",
+  "application",
+  "package",
+  "each",
+  "service",
+  "session",
+  "appointment",
+  "flat",
+  "project",
+  "trip",
+]);
+
+export function tokenize(text: string): string[] {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter((t) => t.length > 1);
+}
+
+export function unitNeedsQuantity(unit: string): boolean {
+  const normalized = unit.trim().toLowerCase();
+  if (!normalized) return false;
+  return !WHOLE_JOB_UNITS.has(normalized);
+}
+
+function unitPatterns(unit: string): RegExp[] {
+  const normalized = unit.trim().toLowerCase();
+  const patterns: RegExp[] = [];
+
+  if (/(cubic\s*)?yards?/.test(normalized) || normalized === "yd") {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*(?:cubic\s*)?(?:yards?|yds?)\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:cubic\s*)?(?:yards?|yds?)\b/,
+    );
+  }
+  if (/hours?/.test(normalized) || normalized === "hr") {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:hours?|hrs?)\b/,
+    );
+  }
+  if (/(linear\s*)?(feet|foot|ft)/.test(normalized)) {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*(?:linear\s*)?(?:feet|foot|ft)\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:linear\s*)?(?:feet|foot|ft)\b/,
+    );
+  }
+  if (/(sq\.?\s*ft|square\s*feet|sqft)/.test(normalized)) {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*(?:sq\.?\s*ft|square\s*feet|sqft)\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:sq\.?\s*ft|square\s*feet|sqft)\b/,
+    );
+  }
+  if (/weeks?/.test(normalized)) {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*weeks?\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*weeks?\b/,
+    );
+  }
+  if (/days?/.test(normalized)) {
+    patterns.push(
+      /(\d+(?:\.\d+)?)\s*days?\b/,
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*days?\b/,
+    );
+  }
+
+  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (escaped) {
+    patterns.push(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${escaped}s?\\b`));
+  }
+
+  return patterns;
+}
+
+function parseNumberToken(raw: string): number | null {
+  const asWord = WORD_NUMBERS[raw.toLowerCase()];
+  if (asWord) return asWord;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function extractQuantity(unit: string, text: string): number | null {
+  const lower = text.toLowerCase();
+  for (const pattern of unitPatterns(unit)) {
+    const match = lower.match(pattern);
+    if (match?.[1]) {
+      const value = parseNumberToken(match[1]);
+      if (value) return value;
+    }
+  }
+  return null;
+}
+
+export function extractWorkAreaSize(text: string): string | null {
+  const match = text.match(
+    /(\d+(?:\.\d+)?)\s*(?:sq\.?\s*ft|square\s*feet|sqft|acres?)/i,
+  );
+  return match ? match[0] : null;
+}
+
+export function customerDoesNotKnow(text: string): boolean {
+  return /\b(i don'?t know|not sure|no idea|unknown|can'?t say|cannot say)\b/i.test(
+    text,
+  );
 }
 
 function scoreItem(item: PriceItem, tokens: Set<string>, text: string): number {
@@ -31,49 +149,12 @@ function scoreItem(item: PriceItem, tokens: Set<string>, text: string): number {
   return score;
 }
 
-function inferQuantity(item: PriceItem, text: string): number {
-  const lower = text.toLowerCase();
-
-  if (item.sku === "MU-YARD") {
-    const yards = lower.match(/(\d+(?:\.\d+)?)\s*(?:cubic\s*)?yards?/);
-    if (yards) return Math.max(1, Number(yards[1]));
-    return 3;
-  }
-
-  if (item.sku === "MU-EDGE") {
-    const feet = lower.match(/(\d+)\s*(?:linear\s*)?(?:feet|ft|foot)/);
-    if (feet) return Math.max(10, Number(feet[1]));
-    return 80;
-  }
-
-  if (item.sku === "AD-SOD") {
-    const sqft = lower.match(/(\d+)\s*(?:sq\.?\s*ft|square\s*feet)/);
-    if (sqft) return Math.max(10, Number(sqft[1]));
-    return 50;
-  }
-
-  if (item.sku === "MU-WEED" || item.sku === "AD-SHRUB") {
-    const hours = lower.match(/(\d+(?:\.\d+)?)\s*hours?/);
-    if (hours) return Math.max(1, Number(hours[1]));
-    return 2;
-  }
-
-  if (item.sku === "LC-WEEKLY") {
-    const weeks = lower.match(/(\d+)\s*weeks?/);
-    if (weeks) return Math.max(1, Number(weeks[1]));
-    if (lower.includes("month")) return 4;
-    return 1;
-  }
-
-  return 1;
-}
-
-export function generateMockQuote(
-  input: QuoteRequestInput,
+export function matchPriceBookItems(
+  jobDescription: string,
   priceBook: PriceItem[],
-): Omit<Quote, "id" | "createdAt" | "status"> {
-  const text = input.jobDescription.toLowerCase();
-  const tokens = new Set(tokenize(input.jobDescription));
+): PriceItem[] {
+  const text = jobDescription.toLowerCase();
+  const tokens = new Set(tokenize(jobDescription));
 
   const wantsMow =
     /\b(mow|mowing|cut the grass|weekly|biweekly|lawn care)\b/.test(text);
@@ -82,7 +163,6 @@ export function generateMockQuote(
   const ranked = priceBook
     .map((item) => {
       let score = scoreItem(item, tokens, text);
-      // Do not treat "lawn" alone as a mow package signal.
       if (
         item.category === "Lawn care" &&
         !wantsMow &&
@@ -90,32 +170,135 @@ export function generateMockQuote(
       ) {
         score = Math.max(0, score - 3);
       }
-      if (item.sku === "AD-FERT" && wantsFertilizer) score += 5;
+      if (
+        wantsFertilizer &&
+        item.keywords.some((keyword) => keyword.startsWith("fertil"))
+      ) {
+        score += 5;
+      }
       return { item, score };
     })
-    .filter((row) => row.score > 0)
+    .filter((row) => row.score >= 3)
     .sort((a, b) => b.score - a.score);
 
-  let selected = ranked.slice(0, 4).map((row) => row.item);
+  if (ranked.length === 0) return [];
 
-  if (selected.length === 0) {
-    const spring = priceBook.find((i) => i.sku === "SP-SPRING");
-    const mow = priceBook.find((i) => i.sku === "LC-ONETIME");
-    selected = [spring, mow].filter(Boolean) as PriceItem[];
-  }
+  const top = ranked[0].score;
+  let selected = ranked
+    .filter((row) => row.score >= Math.max(3, top - 3))
+    .slice(0, 6)
+    .map((row) => row.item);
 
-  // Prefer one lawn package, not both weekly and biweekly
-  const lawnSkus = selected.filter((i) => i.category === "Lawn care");
-  if (lawnSkus.length > 1) {
-    const bestLawn = ranked.find((r) => r.item.category === "Lawn care")?.item;
+  const lawnItems = selected.filter((item) => item.category === "Lawn care");
+  if (lawnItems.length > 1) {
+    const bestLawn = ranked.find((row) => row.item.category === "Lawn care")
+      ?.item;
     selected = selected.filter(
-      (i) => i.category !== "Lawn care" || i.sku === bestLawn?.sku,
+      (item) => item.category !== "Lawn care" || item.sku === bestLawn?.sku,
     );
   }
 
+  return selected;
+}
+
+export function missingQuantities(
+  items: PriceItem[],
+  jobDescription: string,
+): PriceItem[] {
+  return items.filter((item) => {
+    if (!unitNeedsQuantity(item.unit)) return false;
+    return extractQuantity(item.unit, jobDescription) == null;
+  });
+}
+
+export function needsWorkAreaSize(
+  items: PriceItem[],
+  jobDescription: string,
+): boolean {
+  if (extractWorkAreaSize(jobDescription)) return false;
+  return items.some((item) => {
+    const notes = `${item.notes ?? ""} ${item.name} ${item.category}`.toLowerCase();
+    return (
+      !unitNeedsQuantity(item.unit) &&
+      (/(lot|sq\.?\s*ft|square|size|suburban|lawn)/.test(notes) ||
+        item.keywords.some((keyword) =>
+          /\b(mow|lawn|yard)\b/.test(keyword),
+        ))
+    );
+  });
+}
+
+export function groundLineItems(
+  rawItems: Array<Partial<QuoteLineItem> & { sku?: string; quantity?: number }>,
+  priceBook: PriceItem[],
+): QuoteLineItem[] {
+  const bySku = new Map(priceBook.map((item) => [item.sku, item]));
+  const grounded: QuoteLineItem[] = [];
+
+  for (const raw of rawItems) {
+    const sku = String(raw.sku ?? "").trim();
+    const bookItem = bySku.get(sku);
+    if (!bookItem) continue;
+
+    const quantity = Number(raw.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) continue;
+    if (unitNeedsQuantity(bookItem.unit) && quantity <= 0) continue;
+
+    const unitPrice = bookItem.price;
+    grounded.push({
+      sku: bookItem.sku,
+      name: bookItem.name,
+      quantity,
+      unit: bookItem.unit,
+      unitPrice,
+      lineTotal: Math.round(quantity * unitPrice * 100) / 100,
+    });
+  }
+
+  return grounded;
+}
+
+export function buildGroundedQuote(
+  input: QuoteRequestInput,
+  lineItems: QuoteLineItem[],
+  extras: {
+    assumptions: string[];
+    exclusions: string[];
+    generationMode: GroundedQuote["generationMode"];
+  },
+): GroundedQuote | null {
+  if (lineItems.length === 0) return null;
+
+  const subtotal =
+    Math.round(lineItems.reduce((sum, line) => sum + line.lineTotal, 0) * 100) /
+    100;
+
+  return {
+    customerName: input.customerName.trim(),
+    customerEmail: input.customerEmail.trim(),
+    customerPhone: input.customerPhone.trim(),
+    jobDescription: input.jobDescription.trim(),
+    lineItems,
+    subtotal,
+    total: subtotal,
+    assumptions: extras.assumptions,
+    exclusions: extras.exclusions,
+    generationMode: extras.generationMode,
+  };
+}
+
+export function generateMockQuote(
+  input: QuoteRequestInput,
+  priceBook: PriceItem[],
+): GroundedQuote | null {
+  const selected = matchPriceBookItems(input.jobDescription, priceBook);
+  if (selected.length === 0) return null;
+  if (missingQuantities(selected, input.jobDescription).length > 0) return null;
 
   const lineItems: QuoteLineItem[] = selected.map((item) => {
-    const quantity = inferQuantity(item, text);
+    const quantity = unitNeedsQuantity(item.unit)
+      ? (extractQuantity(item.unit, input.jobDescription) as number)
+      : 1;
     return {
       sku: item.sku,
       name: item.name,
@@ -126,69 +309,99 @@ export function generateMockQuote(
     };
   });
 
-  const subtotal =
-    Math.round(lineItems.reduce((sum, line) => sum + line.lineTotal, 0) * 100) /
-    100;
-
-  const assumptions = [
-    "Yard size assumed as a typical suburban lot (~5,000 sq ft) unless you stated otherwise.",
-    "Access is assumed clear for a standard crew and equipment.",
-  ];
-
-  if (!/(sq\.?\s*ft|square\s*feet|acre)/i.test(input.jobDescription)) {
-    assumptions.push("Confirm lot size for a final price.");
+  const assumptions: string[] = [];
+  const size = extractWorkAreaSize(input.jobDescription);
+  if (size) {
+    assumptions.push(`Work area size given by the customer: ${size}.`);
+  } else if (needsWorkAreaSize(selected, input.jobDescription)) {
+    assumptions.push(
+      "Work area size was not given. Package price is the listed price-book amount.",
+    );
   }
+  assumptions.push("Priced only from items on the shop price book.");
 
-  const exclusions = [
-    "Tree removal and stump grinding",
-    "Hardscape (pavers, walls, concrete)",
-    "Irrigation repairs not listed above",
-  ];
-
-  return {
-    customerName: input.customerName.trim(),
-    customerEmail: input.customerEmail.trim(),
-    customerPhone: input.customerPhone.trim(),
-    jobDescription: input.jobDescription.trim(),
-    lineItems,
-    subtotal,
-    total: subtotal,
+  return buildGroundedQuote(input, lineItems, {
     assumptions,
-    exclusions,
+    exclusions: [
+      "Work that is not listed on the price book",
+      "Final price may change after the shop reviews the job",
+    ],
     generationMode: "mock",
-  };
+  });
 }
 
 export async function generateQuote(
   input: QuoteRequestInput,
   priceBook: PriceItem[],
   instructions: string,
-): Promise<Omit<Quote, "id" | "createdAt" | "status">> {
+): Promise<GroundedQuote | null> {
   const openaiKey = process.env.OPENAI_API_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
 
   if (openaiKey) {
     try {
-      return await generateWithOpenAI(input, priceBook, instructions, openaiKey);
+      const drafted = await generateWithOpenAI(
+        input,
+        priceBook,
+        instructions,
+        openaiKey,
+      );
+      if (drafted) return drafted;
     } catch {
-      // fall through to mock
+      // fall through
     }
   }
 
   if (anthropicKey) {
     try {
-      return await generateWithAnthropic(
+      const drafted = await generateWithAnthropic(
         input,
         priceBook,
         instructions,
         anthropicKey,
       );
+      if (drafted) return drafted;
     } catch {
-      // fall through to mock
+      // fall through
     }
   }
 
   return generateMockQuote(input, priceBook);
+}
+
+function catalogForModel(priceBook: PriceItem[]) {
+  return priceBook.map((item) => ({
+    sku: item.sku,
+    name: item.name,
+    unit: item.unit,
+    price: item.price,
+    category: item.category,
+    notes: item.notes ?? "",
+  }));
+}
+
+function parseModelQuote(
+  parsed: {
+    lineItems?: Array<Partial<QuoteLineItem>>;
+    assumptions?: string[];
+    exclusions?: string[];
+    cannotPrice?: boolean;
+  },
+  input: QuoteRequestInput,
+  priceBook: PriceItem[],
+  generationMode: GroundedQuote["generationMode"],
+): GroundedQuote | null {
+  if (parsed.cannotPrice) return null;
+  const lineItems = groundLineItems(parsed.lineItems ?? [], priceBook);
+  return buildGroundedQuote(input, lineItems, {
+    assumptions: parsed.assumptions ?? [
+      "Priced only from items on the shop price book.",
+    ],
+    exclusions: parsed.exclusions ?? [
+      "Work that is not listed on the price book",
+    ],
+    generationMode,
+  });
 }
 
 async function generateWithOpenAI(
@@ -196,15 +409,7 @@ async function generateWithOpenAI(
   priceBook: PriceItem[],
   instructions: string,
   apiKey: string,
-): Promise<Omit<Quote, "id" | "createdAt" | "status">> {
-  const catalog = priceBook.map((i) => ({
-    sku: i.sku,
-    name: i.name,
-    unit: i.unit,
-    price: i.price,
-    category: i.category,
-  }));
-
+): Promise<GroundedQuote | null> {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -218,13 +423,13 @@ async function generateWithOpenAI(
         {
           role: "system",
           content:
-            "You create service estimates from a shop price book. Only use SKUs from the provided price book. Return JSON with lineItems[{sku,name,quantity,unit,unitPrice,lineTotal}], assumptions[], exclusions[], subtotal, total. Do not invent prices.",
+            "You create service estimates from a shop price book. Only use SKUs from the provided price book. Use the listed price for each SKU. If the job is not on the price book, or a needed quantity is missing, return {\"cannotPrice\":true}. Never invent a price or SKU. Return JSON with cannotPrice, lineItems[{sku,name,quantity,unit,unitPrice,lineTotal}], assumptions[], exclusions[].",
         },
         {
           role: "user",
           content: JSON.stringify({
             instructions,
-            priceBook: catalog,
+            priceBook: catalogForModel(priceBook),
             job: input,
           }),
         },
@@ -240,22 +445,13 @@ async function generateWithOpenAI(
     choices: { message: { content: string } }[];
   };
   const parsed = JSON.parse(data.choices[0].message.content) as {
-    lineItems: QuoteLineItem[];
-    assumptions: string[];
-    exclusions: string[];
-    subtotal: number;
-    total: number;
+    lineItems?: Array<Partial<QuoteLineItem>>;
+    assumptions?: string[];
+    exclusions?: string[];
+    cannotPrice?: boolean;
   };
 
-  return {
-    ...input,
-    lineItems: parsed.lineItems,
-    assumptions: parsed.assumptions ?? [],
-    exclusions: parsed.exclusions ?? [],
-    subtotal: parsed.subtotal,
-    total: parsed.total,
-    generationMode: "openai",
-  };
+  return parseModelQuote(parsed, input, priceBook, "openai");
 }
 
 async function generateWithAnthropic(
@@ -263,15 +459,7 @@ async function generateWithAnthropic(
   priceBook: PriceItem[],
   instructions: string,
   apiKey: string,
-): Promise<Omit<Quote, "id" | "createdAt" | "status">> {
-  const catalog = priceBook.map((i) => ({
-    sku: i.sku,
-    name: i.name,
-    unit: i.unit,
-    price: i.price,
-    category: i.category,
-  }));
-
+): Promise<GroundedQuote | null> {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -285,7 +473,7 @@ async function generateWithAnthropic(
       messages: [
         {
           role: "user",
-          content: `Create a service estimate JSON only. Use only these SKUs. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalog)}\nJob: ${JSON.stringify(input)}\nReturn JSON with lineItems, assumptions, exclusions, subtotal, total.`,
+          content: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(input)}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
         },
       ],
     }),
@@ -301,20 +489,11 @@ async function generateWithAnthropic(
   const text = data.content.find((c) => c.type === "text")?.text ?? "{}";
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   const parsed = JSON.parse(jsonMatch?.[0] ?? "{}") as {
-    lineItems: QuoteLineItem[];
-    assumptions: string[];
-    exclusions: string[];
-    subtotal: number;
-    total: number;
+    lineItems?: Array<Partial<QuoteLineItem>>;
+    assumptions?: string[];
+    exclusions?: string[];
+    cannotPrice?: boolean;
   };
 
-  return {
-    ...input,
-    lineItems: parsed.lineItems,
-    assumptions: parsed.assumptions ?? [],
-    exclusions: parsed.exclusions ?? [],
-    subtotal: parsed.subtotal,
-    total: parsed.total,
-    generationMode: "anthropic",
-  };
+  return parseModelQuote(parsed, input, priceBook, "anthropic");
 }
