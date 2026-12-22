@@ -161,18 +161,6 @@ export default function PriceBookPage() {
     setDraft(null);
   }
 
-  async function saveEdit() {
-    if (editingIndex === null || !draft) return;
-    const next = items.map((item, i) =>
-      i === editingIndex ? { ...draft } : item,
-    );
-    const ok = await persistItems(next);
-    if (ok) {
-      setEditingIndex(null);
-      setDraft(null);
-    }
-  }
-
   async function deleteItem(index: number) {
     setOpenMenuIndex(null);
     if (editingIndex === index) {
@@ -183,14 +171,56 @@ export default function PriceBookPage() {
     await persistItems(next);
   }
 
-  async function uploadFile(file: File) {
+  function startAddItem() {
+    setOpenMenuIndex(null);
+    setEditingIndex(items.length);
+    setDraft({
+      sku: `ITEM-${items.length + 1}`,
+      name: "",
+      category: "General",
+      unit: "job",
+      price: 0,
+      keywords: [],
+    });
+  }
+
+  async function saveEdit() {
+    if (editingIndex === null || !draft) return;
+    const cleaned: PriceItem = {
+      ...draft,
+      name: draft.name.trim() || "Untitled item",
+      sku: draft.sku.trim() || `ITEM-${Date.now()}`,
+      category: draft.category.trim() || "General",
+      unit: draft.unit.trim() || "job",
+      keywords:
+        draft.keywords.length > 0
+          ? draft.keywords
+          : draft.name
+              .toLowerCase()
+              .split(/\s+/)
+              .filter(Boolean),
+    };
+    const next =
+      editingIndex >= items.length
+        ? [...items, cleaned]
+        : items.map((item, i) => (i === editingIndex ? cleaned : item));
+    const ok = await persistItems(next);
+    if (ok) {
+      setEditingIndex(null);
+      setDraft(null);
+    }
+  }
+
+  async function uploadFiles(fileList: FileList | File[]) {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
     setUploading(true);
     setMessage(null);
     setError(null);
     setWarnings([]);
     try {
       const body = new FormData();
-      body.append("file", file);
+      for (const file of files) body.append("file", file);
       const response = await fetch("/api/price-book/upload", {
         method: "POST",
         body,
@@ -201,12 +231,13 @@ export default function PriceBookPage() {
       }
       setItems(data.items);
       savedItemsRef.current = JSON.stringify(data.items);
-      setLastSource(data.source || file.name);
+      setLastSource(data.source || files.map((file) => file.name).join(", "));
       setWarnings(data.warnings ?? []);
       setEditingIndex(null);
       setDraft(null);
       setMessage(
-        `Price book updated from ${data.source || file.name} (${data.items.length} lines).`,
+        data.message ||
+          `Price book updated from ${files.length} file${files.length === 1 ? "" : "s"} (${data.items.length} lines).`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -306,92 +337,90 @@ export default function PriceBookPage() {
                 </div>
               </div>
 
-              <div>
-                <p className="label-text mb-2">Price list file</p>
+              <div
+                className="space-y-3"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  if (e.dataTransfer.files?.length) {
+                    void uploadFiles(e.dataTransfer.files);
+                  }
+                }}
+              >
+                <h2 className="font-display text-xl font-semibold">Files</h2>
+                <div className="space-y-2 text-sm text-base-content/75">
+                  <p>
+                    Add one or more files. A price list is enough to start.
+                    You can also add extra sheets, PDFs, notes, or photos that
+                    belong with the price book.
+                  </p>
+                  <p>
+                    Quinsta reads each file and applies priced lines to the
+                    cards on the right. There is no separate save step.
+                  </p>
+                </div>
                 <input
                   ref={fileInputRef}
                   type="file"
                   className="hidden"
+                  multiple
                   accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,image/*,.jpg,.jpeg,.png,.webp,.heic"
                   onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void uploadFile(file);
+                    if (e.target.files?.length) void uploadFiles(e.target.files);
                   }}
                 />
-
-                {items.length > 0 && lastSource ? (
-                  <div className="border-t border-primary/25 pt-4">
+                {lastSource ? (
+                  <div
+                    className={`min-h-36 rounded-lg border px-3 py-3 ${
+                      dragOver ? "border-primary" : "border-base-300"
+                    }`}
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-                          File selected · analyzed
-                        </p>
-                        <p className="mt-1 font-display text-lg font-semibold">
+                        <p className="text-sm text-base-content/90">
                           {lastSource}
                         </p>
-                        <p className="mt-1 text-sm text-base-content/70">
+                        <p className="mt-2 text-sm text-base-content/70">
                           Quinsta mapped {items.length} line
-                          {items.length === 1 ? "" : "s"} — this is the active
-                          price book.
+                          {items.length === 1 ? "" : "s"} from these files.
+                          This is the active price book.
                         </p>
                       </div>
                       <span className="badge badge-primary">Applied</span>
                     </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="btn btn-primary w-full sm:w-auto"
-                        disabled={uploading}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {uploading ? (
-                          <span className="loading loading-spinner loading-sm" />
-                        ) : (
-                          "Replace file"
-                        )}
-                      </button>
-                    </div>
                   </div>
                 ) : (
                   <div
-                    className={`rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
-                      dragOver
-                        ? "border-primary bg-primary/5"
-                        : "border-base-300"
+                    className={`min-h-36 rounded-lg border px-3 py-3 ${
+                      dragOver ? "border-primary" : "border-base-300"
                     }`}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragOver(true);
-                    }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOver(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) void uploadFile(file);
-                    }}
                   >
-                    <p className="font-display text-lg font-semibold">
-                      Drop a file here
+                    <p className="text-sm text-base-content/90">
+                      No files yet. Add a price list or other shop files.
                     </p>
-                    <p className="mx-auto mt-2 max-w-md text-sm text-base-content/65">
-                      Excel, Google Sheets export (CSV/XLSX), CSV, PDF, or a
-                      phone photo of a handwritten price list.
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-primary mt-5"
-                      disabled={uploading}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      {uploading ? (
-                        <span className="loading loading-spinner loading-sm" />
-                      ) : (
-                        "Choose file"
-                      )}
-                    </button>
                   </div>
                 )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {uploading ? (
+                      <span className="loading loading-spinner loading-sm" />
+                    ) : lastSource ? (
+                      "Add files"
+                    ) : (
+                      "Choose files"
+                    )}
+                  </button>
+                </div>
               </div>
 
               {message && (
@@ -416,9 +445,19 @@ export default function PriceBookPage() {
                 <h2 className="font-display text-xl font-semibold">
                   What Quinsta understood ({items.length})
                 </h2>
-                {savingItems && (
-                  <span className="text-xs text-base-content/55">Saving…</span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {savingItems && (
+                    <span className="text-xs text-base-content/55">Saving…</span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingItems || editingIndex !== null}
+                    onClick={startAddItem}
+                  >
+                    Add item
+                  </button>
+                </div>
               </div>
               <div className="mt-4 space-y-3">
                 {items.map((item, index) => {
@@ -587,6 +626,101 @@ export default function PriceBookPage() {
                     </div>
                   );
                 })}
+                {editingIndex === items.length && draft ? (
+                  <div className="rounded-xl border border-primary/40 p-4">
+                    <div className="grid gap-3">
+                      <label className="form-control w-full">
+                        <span className="label-text mb-1">Name</span>
+                        <input
+                          className="input input-bordered input-sm"
+                          value={draft.name}
+                          onChange={(e) =>
+                            setDraft({ ...draft, name: e.target.value })
+                          }
+                        />
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">SKU</span>
+                          <input
+                            className="input input-bordered input-sm font-mono"
+                            value={draft.sku}
+                            onChange={(e) =>
+                              setDraft({ ...draft, sku: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Category</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            value={draft.category}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                category: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Price</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="0.01"
+                            value={
+                              Number.isFinite(draft.price) ? draft.price : 0
+                            }
+                            onChange={(e) => {
+                              const price = Number.parseFloat(e.target.value);
+                              setDraft({
+                                ...draft,
+                                price: Number.isFinite(price) ? price : 0,
+                              });
+                            }}
+                          />
+                        </label>
+                        <label className="form-control w-full">
+                          <span className="label-text mb-1">Unit</span>
+                          <input
+                            className="input input-bordered input-sm"
+                            value={draft.unit}
+                            onChange={(e) =>
+                              setDraft({ ...draft, unit: e.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingItems}
+                          onClick={() => void saveEdit()}
+                        >
+                          {savingItems ? (
+                            <span className="loading loading-spinner loading-xs" />
+                          ) : (
+                            "Save"
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          disabled={savingItems}
+                          onClick={cancelEdit}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </section>
           </div>
