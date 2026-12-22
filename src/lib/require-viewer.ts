@@ -5,7 +5,6 @@ import {
   type IdentityRequest,
   type VerifiedIdentity,
 } from "../../cursor/identity";
-import { readStore, updateStore } from "./store";
 
 function envSet(name: "CURSOR_APP_ID" | "VERCEL"): boolean {
   return Boolean(process.env[name]?.trim());
@@ -48,12 +47,14 @@ async function verifiedViewer(
   return identity;
 }
 
-function canClaimOwner(identity: VerifiedIdentity): boolean {
+/** Owner is the private-app signer, or a team admin. A later visitor cannot claim it. */
+function isShopOwner(identity: VerifiedIdentity): boolean {
   if (identity.kind !== "person") return false;
+  if (identity.appVisibility === "private") return true;
   if (identity.appVisibility === "team") {
     return !(requireTeamRole(identity, ["admin"]) instanceof Response);
   }
-  return identity.appVisibility === "private";
+  return false;
 }
 
 async function ownerViewer(
@@ -61,18 +62,7 @@ async function ownerViewer(
 ): Promise<VerifiedIdentity | Response> {
   const identity = await verifiedViewer(request);
   if (identity instanceof Response) return identity;
-  if (identity.kind !== "person") return forbiddenOwner();
-
-  const store = await readStore();
-  if (store.ownerSub) {
-    return store.ownerSub === identity.sub ? identity : forbiddenOwner();
-  }
-  if (!canClaimOwner(identity)) return forbiddenOwner();
-
-  const claimed = await updateStore((current) =>
-    current.ownerSub ? current : { ...current, ownerSub: identity.sub },
-  );
-  return claimed.ownerSub === identity.sub ? identity : forbiddenOwner();
+  return isShopOwner(identity) ? identity : forbiddenOwner();
 }
 
 export async function refuseUnverified(
