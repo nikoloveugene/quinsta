@@ -1,17 +1,21 @@
 import { NextResponse } from "next/server";
 import { addDriveLink } from "@/lib/price-book-apply";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { requireViewer } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { refuseUserRateLimit } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const denied = await refuseUnverified(request);
-  if (denied) return denied;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
+
+  const limited = refuseUserRateLimit(viewer.sub, "price-book-link", 8);
+  if (limited) return limited;
 
   try {
     const body = (await request.json()) as { url?: string };

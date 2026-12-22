@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { syncDriveSources } from "@/lib/price-book-apply";
 import { clarificationState } from "@/lib/price-book-clarify";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { refuseUserRateLimit } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
 
@@ -22,15 +23,20 @@ export async function GET(request: Request) {
       { status: 405, headers: { Allow: "POST" } },
     );
   }
+  const limited = refuseUserRateLimit("cron", "price-book-sync", 20);
+  if (limited) return limited;
   return runSync();
 }
 
 export async function POST(request: Request) {
-  const denied = await refuseUnverified(request);
-  if (denied) return denied;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
+
+  const limited = refuseUserRateLimit(viewer.sub, "price-book-sync", 20);
+  if (limited) return limited;
   return runSync();
 }
 

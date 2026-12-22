@@ -9,7 +9,7 @@ import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import {
   MAX_MESSAGE_LENGTH,
-  refuseRateLimit,
+  refuseUserRateLimit,
   textTooLong,
 } from "@/lib/request-limits";
 import { readStore } from "@/lib/store";
@@ -35,11 +35,7 @@ export async function POST(request: Request) {
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
-  const limited = refuseRateLimit(
-    `price-book-clarify:${viewer.sub}`,
-    20,
-    10 * 60 * 1000,
-  );
+  const limited = refuseUserRateLimit(viewer.sub, "price-book-clarify", 20);
   if (limited) return limited;
 
   const body = (await request.json().catch(() => ({}))) as {

@@ -31,7 +31,12 @@ export async function POST(request: Request) {
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
-  const limited = refuseRateLimit(`quotes:${viewer.sub}`, 8, 10 * 60 * 1000);
+  const limited = refuseRateLimit(
+    `quotes:${viewer.sub}`,
+    8,
+    10 * 60 * 1000,
+    "Too many quote requests. Wait a few minutes and try again.",
+  );
   if (limited) return limited;
 
   const body = (await request.json()) as {

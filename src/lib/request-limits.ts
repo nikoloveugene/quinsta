@@ -78,10 +78,13 @@ export function contactFieldError(opts: {
   return null;
 }
 
+export const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+
 export function refuseRateLimit(
   key: string,
   limit: number,
   windowMs: number,
+  message = "Too many requests. Wait a few minutes and try again.",
 ): NextResponse | null {
   const now = Date.now();
   const current = buckets.get(key);
@@ -92,10 +95,24 @@ export function refuseRateLimit(
   if (current.count >= limit) {
     const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
     return NextResponse.json(
-      { error: "Too many quote requests. Wait a few minutes and try again." },
+      { error: message },
       { status: 429, headers: { "Retry-After": String(retryAfter) } },
     );
   }
   current.count += 1;
   return null;
+}
+
+export function refuseUserRateLimit(
+  viewerSub: string,
+  route: string,
+  limit: number,
+  message?: string,
+): NextResponse | null {
+  return refuseRateLimit(
+    `${route}:${viewerSub}`,
+    limit,
+    RATE_LIMIT_WINDOW_MS,
+    message,
+  );
 }

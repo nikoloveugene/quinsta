@@ -6,8 +6,9 @@ import {
   generatePriceBookFromSources,
 } from "@/lib/price-book-clarify";
 import { resetOwnerSetup } from "@/lib/reset-owner-setup";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { refuseUserRateLimit } from "@/lib/request-limits";
 import { readStore, updateStore } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -36,14 +37,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const denied = await refuseUnverified(request);
-  if (denied) return denied;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
   try {
-    return await handleSetupPost(request);
+    return await handleSetupPost(request, viewer.sub);
   } catch (err) {
     if (isModelQuotaError(err)) {
       return NextResponse.json({ error: err.message }, { status: 429 });
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
   }
 }
 
-async function handleSetupPost(request: Request) {
+async function handleSetupPost(request: Request, viewerSub: string) {
   const body = (await request.json().catch(() => ({}))) as {
     action?: string;
     instructions?: string;
@@ -109,6 +110,9 @@ async function handleSetupPost(request: Request) {
   }
 
   if (body.action === "generate") {
+    const limited = refuseUserRateLimit(viewerSub, "price-book-generate", 10);
+    if (limited) return limited;
+
     const current = await readStore();
     const setup = ownerSetupState(current);
     if (!setup.instructionsReady || !setup.quoteReady || !ownerFilesReady(current)) {

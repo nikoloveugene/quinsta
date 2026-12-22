@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
 import { clarificationState } from "@/lib/price-book-clarify";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { requireViewer } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
-import { uploadLimitError } from "@/lib/request-limits";
+import { refuseUserRateLimit, uploadLimitError } from "@/lib/request-limits";
 
 export const runtime = "nodejs";
 
@@ -16,11 +16,14 @@ function collectFiles(form: FormData): File[] {
 }
 
 export async function POST(request: Request) {
-  const denied = await refuseUnverified(request);
-  if (denied) return denied;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
+
+  const limited = refuseUserRateLimit(viewer.sub, "price-book-upload", 12);
+  if (limited) return limited;
 
   try {
     const form = await request.formData();
