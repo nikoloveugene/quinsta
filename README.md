@@ -36,7 +36,7 @@ App: [http://127.0.0.1:4317](http://127.0.0.1:4317)
 | `/` | Product landing |
 | `/quote` | Hosted customer conversation and estimate page |
 | `/admin` | Owner overview |
-| `/admin/price-book` | Upload price list + owner instructions |
+| `/admin/price-book` | Owner instructions, quote example template, pricing source files, and quote rules |
 | `/admin/inbox` | Quotes sent to customers (quality check) |
 | `/admin/embed` | Website snippet and bio link |
 | `/admin/emails` | Mock / logged emails |

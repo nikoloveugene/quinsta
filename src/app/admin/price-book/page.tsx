@@ -494,6 +494,11 @@ export default function PriceBookPage() {
     }
   }
 
+  const sourcesReady =
+    Boolean(instructions.trim()) &&
+    Boolean(quoteTemplateSource.trim()) &&
+    Boolean(lastSource || sources.length > 0);
+
   async function generateExampleQuote() {
     setGeneratingExample(true);
     setError(null);
@@ -539,8 +544,9 @@ export default function PriceBookPage() {
             Price book
           </h1>
           <p className="mt-1 text-sm text-base-content/70 sm:text-base">
-            Upload your rate list. Use the menu on a row to edit or delete if
-            something looks off.
+            {sourcesReady
+              ? "Quote rules are the prices, instructions, and format that create each quote. Update the source materials only when those inputs change."
+              : "Start with owner instructions, a quote example template, and pricing source files. Those become the rules that create quotes."}
           </p>
         </div>
 
@@ -549,8 +555,34 @@ export default function PriceBookPage() {
             <span className="loading loading-spinner loading-lg text-primary" />
           </div>
         ) : (
-          <div className="grid gap-10 lg:grid-cols-2 lg:items-start lg:gap-12">
-            <section className="space-y-8">
+          <div className="flex flex-col gap-10">
+            <section
+              className={`space-y-8 ${sourcesReady ? "order-2" : "order-1"}`}
+            >
+              <div
+                className={
+                  sourcesReady
+                    ? "collapse collapse-arrow border border-base-300 bg-base-100"
+                    : "space-y-8"
+                }
+              >
+                {sourcesReady ? <input type="checkbox" /> : null}
+                {sourcesReady ? (
+                  <div className="collapse-title font-display text-lg font-semibold">
+                    Update source materials
+                  </div>
+                ) : null}
+                <div
+                  className={
+                    sourcesReady ? "collapse-content space-y-8" : "space-y-8"
+                  }
+                >
+                  {sourcesReady ? (
+                    <p className="text-sm text-base-content/70">
+                      Owner instructions, the quote example template, and
+                      pricing source files stay here for occasional updates.
+                    </p>
+                  ) : null}
               <div className="space-y-3 border-b border-primary/25 pb-8">
                 <h2 className="font-display text-xl font-semibold">
                   Owner instructions
@@ -635,12 +667,12 @@ export default function PriceBookPage() {
                 }}
               >
                 <h2 className="font-display text-xl font-semibold">
-                  Quote example
+                  Quote example template
                 </h2>
                 <div className="space-y-2 text-sm text-base-content/75">
                   <p>
                     Upload the quote you send today. Google Doc, Word, PDF, and
-                    the other Files types all work.
+                    the other pricing source file types all work.
                   </p>
                   <p>
                     When a model key is set, Quinsta sends the extracted quote
@@ -762,15 +794,17 @@ export default function PriceBookPage() {
                   }
                 }}
               >
-                <h2 className="font-display text-xl font-semibold">Files</h2>
+                <h2 className="font-display text-xl font-semibold">
+                  Pricing source files
+                </h2>
                 <div className="space-y-2 text-sm text-base-content/75">
                   <p>
                     Add Excel, PDF, JPG, a Google Doc, a Google Sheet, or a
                     Google Drive link. A price list is enough to start.
                   </p>
                   <p>
-                    Quinsta rereads the source files, rethinks the prices, and
-                    updates What Quinsta understood. There is no separate save
+                    Quinsta rereads the pricing source files, rethinks the
+                    prices, and updates Quote rules. There is no separate save
                     step.
                   </p>
                 </div>
@@ -813,7 +847,8 @@ export default function PriceBookPage() {
                     }`}
                   >
                     <p className="text-sm text-base-content/90">
-                      No files yet. Add a price list or other shop files.
+                      No pricing source files yet. Add a price list or other
+                      shop files.
                     </p>
                   </div>
                 )}
@@ -852,23 +887,41 @@ export default function PriceBookPage() {
                 </div>
               </div>
 
-              {warnings.length > 0 && (
-                <div className="alert alert-warning text-sm">
-                  <span>{warnings.join(" ")}</span>
                 </div>
-              )}
-              {error && (
-                <div className="alert alert-error text-sm">
-                  <span>{error}</span>
-                </div>
-              )}
+              </div>
             </section>
 
-            <section>
+            {warnings.length > 0 && (
+              <div
+                className={`alert alert-warning text-sm ${
+                  sourcesReady ? "order-3" : "order-1"
+                }`}
+              >
+                <span>{warnings.join(" ")}</span>
+              </div>
+            )}
+            {error && (
+              <div
+                className={`alert alert-error text-sm ${
+                  sourcesReady ? "order-3" : "order-1"
+                }`}
+              >
+                <span>{error}</span>
+              </div>
+            )}
+
+            <section className={sourcesReady ? "order-1" : "order-2"}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-xl font-semibold">
-                  What Quinsta understood ({items.length})
-                </h2>
+                <div>
+                  <h2 className="font-display text-xl font-semibold">
+                    Quote rules ({items.length})
+                  </h2>
+                  <p className="mt-1 text-sm text-base-content/70">
+                    {sourcesReady
+                      ? "These are the rules that create the quotes. Edit a row if a price is wrong."
+                      : "Quote rules become the main view after owner instructions, a quote example template, and pricing source files are in place."}
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {savingItems && (
                     <span className="text-xs text-base-content/55">Saving…</span>

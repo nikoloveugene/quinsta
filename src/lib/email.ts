@@ -279,7 +279,7 @@ export async function emailOwnerPriceBookUpdate(opts: {
     "",
     opts.reason,
     `Sources: ${opts.sourceNames.join(", ") || "none"}`,
-    `What Quinsta understood: ${opts.itemCount} line${opts.itemCount === 1 ? "" : "s"}.`,
+    `Quote rules: ${opts.itemCount} line${opts.itemCount === 1 ? "" : "s"}.`,
     "",
     "Open the hosted quote page and run an example quote with the new rules.",
   ].join("\n");
