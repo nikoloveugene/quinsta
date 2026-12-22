@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
 import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseUnverified } from "@/lib/require-viewer";
+import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -61,8 +62,7 @@ export async function POST(request: Request) {
   } catch (err) {
     return NextResponse.json(
       {
-        error:
-          err instanceof Error ? err.message : "Upload failed. Try another file.",
+        error: publicUploadError(err),
       },
       { status: isModelQuotaError(err) ? 429 : 500 },
     );

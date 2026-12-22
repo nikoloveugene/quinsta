@@ -5,6 +5,10 @@ import {
   isModelQuotaError,
   throwIfModelFailed,
 } from "./model-provider";
+import {
+  ensurePdfDomPolyfills,
+  friendlyPdfError,
+} from "./pdf-dom-polyfill";
 import { withTimeout } from "./with-timeout";
 
 const IMAGE_TYPES = new Set([
@@ -64,6 +68,7 @@ function sheetToCsv(buffer: Buffer): string {
 }
 
 async function pdfToText(buffer: Buffer): Promise<string> {
+  ensurePdfDomPolyfills();
   const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
@@ -217,9 +222,7 @@ export async function extractUploadText(opts: {
         "PDF reading timed out.",
       );
     } catch (err) {
-      warnings.push(
-        err instanceof Error ? err.message : "PDF reading timed out.",
-      );
+      warnings.push(friendlyPdfError(err));
     }
     method = "pdf-text";
     if (!text.trim()) {

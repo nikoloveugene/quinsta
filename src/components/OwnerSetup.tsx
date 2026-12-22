@@ -68,8 +68,6 @@ export function OwnerSetup({
   const [uploadingQuote, setUploadingQuote] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [quoteUrl, setQuoteUrl] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
   const [modelAvailable, setModelAvailable] = useState(initialModelAvailable);
   const quoteInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -206,29 +204,6 @@ export function OwnerSetup({
     }
   }
 
-  async function addQuoteLink() {
-    const url = quoteUrl.trim();
-    if (!url) return;
-    setUploadingQuote(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/price-book/quote-template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Could not read that quote link.");
-      setQuoteUrl("");
-      await load(true);
-      setPhase("guide");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not read that quote link.");
-    } finally {
-      setUploadingQuote(false);
-    }
-  }
-
   async function refreshSetup() {
     const refreshed = await fetch("/api/price-book", { cache: "no-store" });
     const next = (await refreshed.json()) as { setup?: OwnerSetupState };
@@ -256,28 +231,6 @@ export function OwnerSetup({
     } finally {
       setUploadingFiles(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  }
-
-  async function addFileLink() {
-    const url = fileUrl.trim();
-    if (!url) return;
-    setUploadingFiles(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/price-book/link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "Could not read that link.");
-      setFileUrl("");
-      await maybeGenerate(await refreshSetup());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not read that link.");
-    } finally {
-      setUploadingFiles(false);
     }
   }
 
@@ -389,8 +342,8 @@ export function OwnerSetup({
                         Pricing source files
                       </h2>
                       <p className="text-sm text-base-content/75">
-                        Add Excel, PDF, a photo, or a Google Drive link. A price
-                        list is enough to start.
+                        Add Excel, PDF, Word, a photo, or a Google Doc or Sheet
+                        saved on this computer. A price list is enough to start.
                       </p>
                       {setup.fileNames.length > 0 ? (
                         <p className="text-sm text-base-content/80">
@@ -421,25 +374,6 @@ export function OwnerSetup({
                           "Choose files"
                         )}
                       </button>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          className="input input-bordered w-full"
-                          value={fileUrl}
-                          onChange={(event) => setFileUrl(event.target.value)}
-                          placeholder="Or paste a Google Doc, Sheet, or Drive link"
-                          disabled={uploadingFiles || generating}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary sm:w-auto"
-                          disabled={
-                            uploadingFiles || generating || !fileUrl.trim()
-                          }
-                          onClick={() => void addFileLink()}
-                        >
-                          Add link
-                        </button>
-                      </div>
                     </div>
                   ) : null}
 
@@ -485,23 +419,6 @@ export function OwnerSetup({
                           "Choose quote file"
                         )}
                       </button>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <input
-                          className="input input-bordered w-full"
-                          value={quoteUrl}
-                          onChange={(event) => setQuoteUrl(event.target.value)}
-                          placeholder="Or paste a Google Doc, PDF, or Drive link"
-                          disabled={uploadingQuote}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary sm:w-auto"
-                          disabled={uploadingQuote || !quoteUrl.trim()}
-                          onClick={() => void addQuoteLink()}
-                        >
-                          Add link
-                        </button>
-                      </div>
                     </div>
                   ) : null}
 

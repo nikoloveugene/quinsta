@@ -59,14 +59,12 @@ export default function PriceBookPage() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [lastSource, setLastSource] = useState<string | null>(null);
   const [sources, setSources] = useState<PriceBookSource[]>([]);
-  const [driveUrl, setDriveUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [quoteTemplateSource, setQuoteTemplateSource] = useState("");
   const [quoteTemplateAnalyzed, setQuoteTemplateAnalyzed] = useState(false);
   const [quoteTemplateLimit, setQuoteTemplateLimit] = useState("");
   const [modelAvailable, setModelAvailable] = useState(false);
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
-  const [templateDriveUrl, setTemplateDriveUrl] = useState("");
   const [templateDragOver, setTemplateDragOver] = useState(false);
   const [listReveal, setListReveal] = useState(0);
   const [generatingExample, setGeneratingExample] = useState(false);
@@ -354,47 +352,6 @@ export default function PriceBookPage() {
     }
   }
 
-  async function addDriveLink() {
-    const url = driveUrl.trim();
-    if (!url) return;
-    setUploading(true);
-    setError(null);
-    setWarnings([]);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
-    try {
-      const response = await fetch("/api/price-book/link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-        signal: controller.signal,
-      });
-      const data = await readJson(response);
-      if (!response.ok || !data.items) {
-        throw new Error(data.error || "Could not read that Google link.");
-      }
-      applyPriceBookResponse({
-        items: data.items,
-        source: data.source,
-        sources: data.sources,
-        warnings: data.warnings,
-        message: data.message,
-      });
-      setDriveUrl("");
-    } catch (err) {
-      setError(
-        err instanceof Error && err.name === "AbortError"
-          ? "That Google link timed out."
-          : err instanceof Error
-            ? err.message
-            : "Could not read that Google link.",
-      );
-    } finally {
-      clearTimeout(timeout);
-      setUploading(false);
-    }
-  }
-
   async function uploadQuoteTemplate(file: File) {
     setUploadingTemplate(true);
     setError(null);
@@ -451,66 +408,6 @@ export default function PriceBookPage() {
       clearTimeout(timeout);
       setUploadingTemplate(false);
       if (templateInputRef.current) templateInputRef.current.value = "";
-    }
-  }
-
-  async function addQuoteTemplateLink() {
-    const url = templateDriveUrl.trim();
-    if (!url) return;
-    setUploadingTemplate(true);
-    setError(null);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 60000);
-    try {
-      const response = await fetch("/api/price-book/quote-template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-        signal: controller.signal,
-      });
-      const data = (await response.json()) as {
-        error?: string;
-        source?: string;
-        analyzed?: boolean;
-        limit?: string | null;
-        warnings?: string[];
-        settings?: BusinessSettings;
-      };
-      if (!response.ok) {
-        if (data.source || data.settings?.quoteTemplateSource) {
-          setQuoteTemplateSource(
-            data.source || data.settings?.quoteTemplateSource || url,
-          );
-          const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
-          setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
-          setQuoteTemplateLimit(
-            data.limit || templateStatus.limit || data.error || "",
-          );
-        }
-        throw new Error(data.error || "Could not read that quote link.");
-      }
-      setQuoteTemplateSource(
-        data.source || data.settings?.quoteTemplateSource || url,
-      );
-      const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
-      setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
-      setQuoteTemplateLimit(
-        data.analyzed
-          ? ""
-          : data.limit || templateStatus.limit || (data.warnings ?? []).join(" "),
-      );
-      setTemplateDriveUrl("");
-    } catch (err) {
-      setError(
-        err instanceof Error && err.name === "AbortError"
-          ? "That quote link timed out."
-          : err instanceof Error
-            ? err.message
-            : "Could not read that quote link.",
-      );
-    } finally {
-      clearTimeout(timeout);
-      setUploadingTemplate(false);
     }
   }
 
@@ -772,23 +669,6 @@ export default function PriceBookPage() {
                     )}
                   </button>
                 </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    className="input input-bordered w-full"
-                    value={templateDriveUrl}
-                    onChange={(e) => setTemplateDriveUrl(e.target.value)}
-                    placeholder="Paste a Google Doc, PDF, or Drive link"
-                    disabled={uploadingTemplate}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary sm:w-auto"
-                    disabled={uploadingTemplate || !templateDriveUrl.trim()}
-                    onClick={() => void addQuoteTemplateLink()}
-                  >
-                    Add link
-                  </button>
-                </div>
                 {uploadingTemplate ? (
                   <div className="flex items-center gap-2 text-sm text-base-content/75">
                     <span className="loading loading-spinner loading-sm text-primary" />
@@ -819,8 +699,8 @@ export default function PriceBookPage() {
                 </h2>
                 <div className="space-y-2 text-sm text-base-content/75">
                   <p>
-                    Add Excel, PDF, JPG, a Google Doc, a Google Sheet, or a
-                    Google Drive link. A price list is enough to start.
+                    Add Excel, PDF, JPG, Word, or a Google Doc or Sheet saved on
+                    this computer. A price list is enough to start.
                   </p>
                   <p>
                     Quinsta rereads the pricing source files, rethinks the
@@ -886,23 +766,6 @@ export default function PriceBookPage() {
                     ) : (
                       "Choose files"
                     )}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    className="input input-bordered w-full"
-                    value={driveUrl}
-                    onChange={(e) => setDriveUrl(e.target.value)}
-                    placeholder="Paste a Google Doc, Sheet, or Drive link"
-                    disabled={uploading}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary sm:w-auto"
-                    disabled={uploading || !driveUrl.trim()}
-                    onClick={() => void addDriveLink()}
-                  >
-                    Add link
                   </button>
                 </div>
               </div>

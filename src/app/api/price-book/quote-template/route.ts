@@ -8,6 +8,7 @@ import {
 } from "@/lib/quote-format";
 import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseUnverified } from "@/lib/require-viewer";
+import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 import { withTimeout } from "@/lib/with-timeout";
@@ -150,10 +151,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Could not read that quote file.",
+        error: publicUploadError(err, "Could not read that quote file."),
       },
       { status: 422 },
     );
