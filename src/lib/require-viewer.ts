@@ -47,12 +47,20 @@ async function verifiedViewer(
   return identity;
 }
 
-/** Owner is the private-app signer, or a team admin. A later visitor cannot claim it. */
+/**
+ * Published private-app owner. Identity tokens name the signed-in person, not
+ * whether they own the app or were only invited to open it.
+ */
+const PUBLISHED_APP_OWNER_USER_ID = 411886360;
+
+/** Owner is the published app owner, or a team admin. Invited viewers are not owners. */
 function isShopOwner(identity: VerifiedIdentity): boolean {
   if (identity.kind !== "person") return false;
-  if (identity.appVisibility === "private") return true;
   if (identity.appVisibility === "team") {
     return !(requireTeamRole(identity, ["admin"]) instanceof Response);
+  }
+  if (identity.appVisibility === "private") {
+    return identity.userId === PUBLISHED_APP_OWNER_USER_ID;
   }
   return false;
 }
