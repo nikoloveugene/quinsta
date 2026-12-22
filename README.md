@@ -47,6 +47,7 @@ App: [http://127.0.0.1:4317](http://127.0.0.1:4317)
 ```bash
 RESEND_API_KEY=       # real email; omit for mock inbox
 GEMINI_API_KEY=       # preferred LLM for conversation, price-book analysis, and quote-template analysis
+GEMINI_MODEL=         # optional Gemini model override; defaults to gemini-3.6-flash
 OPENAI_API_KEY=       # LLM quotes; omit for mock engine
 ANTHROPIC_API_KEY=    # alternative LLM
 NEXT_PUBLIC_APP_URL=http://127.0.0.1:4317

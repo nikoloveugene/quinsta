@@ -18,6 +18,12 @@ export function geminiApiKey(): string | undefined {
   );
 }
 
+export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
+
+export function geminiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
 export function preferredModelProvider(): ModelProvider | null {
   if (geminiApiKey()) return "gemini";
   if (process.env.OPENAI_API_KEY) return "openai";
@@ -104,6 +110,28 @@ function looksLikeQuota(status: number, payload: unknown): boolean {
   );
 }
 
+function modelErrorText(payload: unknown): string {
+  return JSON.stringify(payload ?? {}).toLowerCase();
+}
+
+function looksLikeUnknownOrShutdownModel(
+  status: number,
+  payload: unknown,
+): boolean {
+  if (status === 404) return true;
+  const text = modelErrorText(payload);
+  return (
+    text.includes("not found") ||
+    text.includes("not_found") ||
+    text.includes("is not supported") ||
+    text.includes("unknown model") ||
+    text.includes("shut down") ||
+    text.includes("shutdown") ||
+    text.includes("no longer available") ||
+    text.includes("deprecated")
+  );
+}
+
 export async function throwIfModelFailed(
   response: Response,
   provider: string,
@@ -122,6 +150,29 @@ export async function throwIfModelFailed(
   throw new Error(`${provider} error ${response.status}`);
 }
 
+async function throwIfGeminiFailed(
+  response: Response,
+  model: string,
+): Promise<void> {
+  if (response.ok) return;
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (looksLikeQuota(response.status, payload)) {
+    const retryAt = retryAtFromUnknown(payload, response.headers);
+    throw new ModelQuotaError(quotaMessage(retryAt), retryAt);
+  }
+  if (looksLikeUnknownOrShutdownModel(response.status, payload)) {
+    throw new Error(
+      `Gemini model ${model} is shut down or unknown. Set GEMINI_MODEL to a current model.`,
+    );
+  }
+  throw new Error(`Gemini error ${response.status} for model ${model}`);
+}
+
 export async function generateGeminiText(opts: {
   prompt: string;
   json?: boolean;
@@ -130,7 +181,7 @@ export async function generateGeminiText(opts: {
   const apiKey = geminiApiKey();
   if (!apiKey) throw new Error("Gemini key is not set.");
 
-  const model = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+  const model = geminiModel();
   const parts: Array<Record<string, unknown>> = [{ text: opts.prompt }];
   if (opts.image) {
     parts.push({
@@ -142,7 +193,7 @@ export async function generateGeminiText(opts: {
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -157,7 +208,7 @@ export async function generateGeminiText(opts: {
       }),
     },
   );
-  await throwIfModelFailed(response, "Gemini");
+  await throwIfGeminiFailed(response, model);
   const data = (await response.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   };
