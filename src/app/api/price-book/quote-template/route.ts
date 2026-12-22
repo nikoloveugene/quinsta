@@ -7,7 +7,7 @@ import {
   type QuoteFormatProfile,
 } from "@/lib/quote-format";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { requireViewer } from "@/lib/require-viewer";
+import { requireOwner } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit } from "@/lib/request-limits";
@@ -92,7 +92,7 @@ async function saveTemplate(opts: {
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);

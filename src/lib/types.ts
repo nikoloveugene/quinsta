@@ -90,6 +90,8 @@ export type EmailRecord = {
 };
 
 export type StoreShape = {
+  /** Signed-in owner `sub`. Empty until the first owner visit claims it. */
+  ownerSub: string;
   settings: BusinessSettings;
   priceBook: PriceItem[];
   priceBookRaw: string;

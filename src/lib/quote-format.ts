@@ -5,6 +5,7 @@ import {
   modelKeyAvailable as providerKeyAvailable,
   throwIfModelFailed,
 } from "./model-provider";
+import { clipEmailJobText } from "./request-limits";
 import type { BusinessSettings, Quote, QuoteLineItem } from "./types";
 
 export type QuoteLayoutBlock =
@@ -279,7 +280,7 @@ export function formatQuoteWithProfile(
       continue;
     }
     if (block.type === "job") {
-      rows.push(quote.jobDescription);
+      rows.push(clipEmailJobText(quote.jobDescription));
       continue;
     }
     if (block.type === "quoteName") {

@@ -4,18 +4,18 @@ import { OwnerSetup } from "@/components/OwnerSetup";
 import { money } from "@/lib/format";
 import { modelKeyAvailable } from "@/lib/model-provider";
 import { isOwnerSetupComplete, ownerSetupState } from "@/lib/owner-setup";
-import { pageViewerDenied } from "@/lib/require-viewer";
+import { pageOwnerDenied } from "@/lib/require-viewer";
 import { DEFAULT_SETTINGS } from "@/lib/seed";
 import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminHomePage() {
-  if (await pageViewerDenied()) {
+  if (await pageOwnerDenied()) {
     return (
       <main className="mx-auto max-w-lg px-4 py-16">
         <div className="alert alert-error">
-          <span>This page needs a signed-in viewer.</span>
+          <span>This page is for the shop owner.</span>
         </div>
       </main>
     );

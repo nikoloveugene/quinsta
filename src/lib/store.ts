@@ -41,6 +41,7 @@ export const SAMPLE_PRICE_BOOK_SOURCE = "sample-landscaping-price-book.csv";
 
 function defaultStore(): StoreShape {
   return {
+    ownerSub: "",
     settings: DEFAULT_SETTINGS,
     priceBook: SAMPLE_PRICE_BOOK,
     priceBookRaw: priceBookToCsv(SAMPLE_PRICE_BOOK),
@@ -101,6 +102,8 @@ function mergeStore(parsed: Partial<StoreShape>): StoreShape {
   return {
     ...defaults,
     ...parsed,
+    ownerSub:
+      typeof parsed.ownerSub === "string" ? parsed.ownerSub.trim() : "",
     settings: mergedSettings,
     priceBookSource:
       parsed.priceBookSource ||

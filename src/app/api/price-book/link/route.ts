@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { addDriveLink } from "@/lib/price-book-apply";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { requireViewer } from "@/lib/require-viewer";
+import { requireOwner } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit } from "@/lib/request-limits";
 
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);

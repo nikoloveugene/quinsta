@@ -6,7 +6,7 @@ import {
   generatePriceBookFromSources,
 } from "@/lib/price-book-clarify";
 import { resetOwnerSetup } from "@/lib/reset-owner-setup";
-import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
+import { refuseNonOwner, requireOwner } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit } from "@/lib/request-limits";
 import { readStore, updateStore } from "@/lib/store";
@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function GET(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   try {
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);

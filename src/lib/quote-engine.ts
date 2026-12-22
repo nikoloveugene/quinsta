@@ -124,6 +124,25 @@ function unitPatterns(unit: string): RegExp[] {
   return patterns;
 }
 
+export const MAX_QUANTITY = 100_000;
+export const MAX_HOUR_QUANTITY = 10_000;
+export const MAX_AREA_SQ_FT = 1_000_000;
+
+export function maxQuantityForUnit(unit: string): number {
+  if (unitIsArea(unit)) return MAX_AREA_SQ_FT;
+  if (/hours?|\bhrs?\b/i.test(normalizeUnit(unit))) return MAX_HOUR_QUANTITY;
+  return MAX_QUANTITY;
+}
+
+export function boundedQuantity(
+  value: number | null,
+  unit = "",
+): number | null {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  if (value > maxQuantityForUnit(unit)) return null;
+  return value;
+}
+
 function parseNumberToken(raw: string): number | null {
   const asWord = WORD_NUMBERS[raw.toLowerCase()];
   if (asWord) return asWord;
@@ -141,9 +160,9 @@ export function parseQuantityAnswer(text: string, unit: string): number | null {
   const bare = trimmed.match(
     /^(?:about|around|approx(?:imately)?\s*)?(\d+(?:\.\d+)?)$/i,
   );
-  if (bare?.[1]) return parseNumberToken(bare[1]);
+  if (bare?.[1]) return boundedQuantity(parseNumberToken(bare[1]), unit);
 
-  return parseNumberToken(trimmed);
+  return boundedQuantity(parseNumberToken(trimmed), unit);
 }
 
 function textClauses(text: string): string[] {
@@ -210,7 +229,7 @@ export function extractQuantity(unit: string, text: string): number | null {
   for (const pattern of unitPatterns(unit)) {
     const match = lower.match(pattern);
     if (match?.[1]) {
-      const value = parseNumberToken(match[1]);
+      const value = boundedQuantity(parseNumberToken(match[1]), unit);
       if (value) return value;
     }
   }
@@ -231,7 +250,10 @@ export function workAreaSquareFeet(text: string): number | null {
   if (!match?.[1] || !match[2]) return null;
   const amount = Number(match[1].replace(/,/g, ""));
   if (!Number.isFinite(amount) || amount <= 0) return null;
-  return /acre/i.test(match[2]) ? Math.round(amount * 43560) : amount;
+  const squareFeet = /acre/i.test(match[2])
+    ? Math.round(amount * 43560)
+    : amount;
+  return boundedQuantity(squareFeet, "sq ft");
 }
 
 export function customerDoesNotKnow(text: string): boolean {
@@ -347,7 +369,9 @@ export function missingQuantities(
 ): PriceItem[] {
   return items.filter((item) => {
     if (!unitNeedsQuantity(item.unit)) return false;
-    if (resolvedQuantities[item.sku]) return false;
+    if (boundedQuantity(resolvedQuantities[item.sku] ?? null, item.unit)) {
+      return false;
+    }
     return (
       extractQuantityForItem(
         item,
@@ -363,7 +387,11 @@ export function resolveQuantitiesFromText(
   jobDescription: string,
   resolvedQuantities: Record<string, number> = {},
 ): Record<string, number> {
-  const next = { ...resolvedQuantities };
+  const next: Record<string, number> = {};
+  for (const item of items) {
+    const resolved = boundedQuantity(resolvedQuantities[item.sku] ?? null, item.unit);
+    if (resolved) next[item.sku] = resolved;
+  }
   for (const item of items) {
     if (next[item.sku]) continue;
     if (!unitNeedsQuantity(item.unit)) {
@@ -417,9 +445,8 @@ export function groundLineItems(
     const bookItem = bySku.get(sku);
     if (!bookItem) continue;
 
-    const quantity = Number(raw.quantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) continue;
-    if (unitNeedsQuantity(bookItem.unit) && quantity <= 0) continue;
+    const quantity = boundedQuantity(Number(raw.quantity), bookItem.unit);
+    if (quantity == null) continue;
 
     const unitPrice = bookItem.price;
     grounded.push({

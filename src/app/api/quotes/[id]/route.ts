@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseNonOwner } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const { id } = await context.params;

@@ -3,7 +3,7 @@ import { addUploadedFiles } from "@/lib/price-book-apply";
 import { clarificationState } from "@/lib/price-book-clarify";
 import { ownerSetupState } from "@/lib/owner-setup";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { requireViewer } from "@/lib/require-viewer";
+import { requireOwner } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit, uploadLimitError } from "@/lib/request-limits";
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 }
 
 async function handleUpload(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);

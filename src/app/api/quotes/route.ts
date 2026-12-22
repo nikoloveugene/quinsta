@@ -4,7 +4,7 @@ import { generateQuote } from "@/lib/quote-engine";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { quoteRules } from "@/lib/quote-rules";
-import { refuseUnverified, requireViewer } from "@/lib/require-viewer";
+import { refuseNonOwner, requireViewer } from "@/lib/require-viewer";
 import {
   MAX_JOB_LENGTH,
   contactFieldError,
@@ -14,7 +14,7 @@ import { readStore, updateStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
 export async function GET(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const store = await readStore();

@@ -13,7 +13,7 @@ import {
 import { modelKeyAvailable } from "@/lib/model-provider";
 import { ownerSetupState } from "@/lib/owner-setup";
 import { clarificationState } from "@/lib/price-book-clarify";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseNonOwner } from "@/lib/require-viewer";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
 
@@ -37,7 +37,7 @@ function normalizeItems(items: unknown): PriceItem[] | null {
 }
 
 export async function GET(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const store = await readStore();
@@ -54,7 +54,7 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const blocked = refuseCrossSiteWrite(request);

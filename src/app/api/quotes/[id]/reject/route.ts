@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseNonOwner } from "@/lib/require-viewer";
 import { updateStore } from "@/lib/store";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const blocked = refuseCrossSiteWrite(request);

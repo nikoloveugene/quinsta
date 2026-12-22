@@ -4,7 +4,7 @@ import { buildPdfFileName, buildQuoteName } from "@/lib/quote-name";
 import { buildQuotePdf } from "@/lib/quote-pdf";
 import { quoteRules } from "@/lib/quote-rules";
 import { isModelQuotaError } from "@/lib/model-provider";
-import { requireViewer } from "@/lib/require-viewer";
+import { requireOwner } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { refuseUserRateLimit } from "@/lib/request-limits";
 import { readStore } from "@/lib/store";
@@ -16,7 +16,7 @@ const EXAMPLE_JOB =
   "Spring cleanup for front and back yard, 3 yards of mulch in the front beds, 6 hours shrub trim along the driveway, and fertilize the lawn.";
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer(request);
+  const viewer = await requireOwner(request);
   if (viewer instanceof Response) return viewer;
 
   const blocked = refuseCrossSiteWrite(request);

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
-import { refuseUnverified } from "@/lib/require-viewer";
+import { refuseNonOwner } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 
 export async function GET(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const store = await readStore();
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const denied = await refuseUnverified(request);
+  const denied = await refuseNonOwner(request);
   if (denied) return denied;
 
   const blocked = refuseCrossSiteWrite(request);

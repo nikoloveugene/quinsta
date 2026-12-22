@@ -9,6 +9,7 @@ export const MAX_PHONE_LENGTH = 40;
 export const MAX_JOB_LENGTH = 4000;
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_CONVERSATION_MESSAGES = 40;
+export const MAX_EMAIL_JOB_CHARS = 800;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -30,6 +31,12 @@ export function isValidEmail(value: string): boolean {
 
 export function clipText(value: string, max: number): string {
   return value.trim().slice(0, max);
+}
+
+export function clipEmailJobText(value: string): string {
+  const text = value.trim();
+  if (text.length <= MAX_EMAIL_JOB_CHARS) return text;
+  return `${text.slice(0, MAX_EMAIL_JOB_CHARS - 1).trimEnd()}…`;
 }
 
 export function textTooLong(value: string, max: number): boolean {

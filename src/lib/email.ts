@@ -1,5 +1,6 @@
 import { analyzedQuoteFormat, formatQuoteWithProfile } from "./quote-format";
 import { buildQuotePdf } from "./quote-pdf";
+import { clipEmailJobText } from "./request-limits";
 import { updateStore } from "./store";
 import type { BusinessSettings, EmailRecord, Quote } from "./types";
 
@@ -32,7 +33,7 @@ export function formatQuoteBody(
     ? formatQuoteWithProfile(quote, profile)
     : [
         quote.quoteName ? `Quote: ${quote.quoteName}` : "",
-        `Job: ${quote.jobDescription}`,
+        `Job: ${clipEmailJobText(quote.jobDescription)}`,
         "",
         "Line items:",
         lines,
@@ -244,7 +245,7 @@ export async function sendUnpricedFollowUp(opts: {
     opts.customerPhone ? `Phone: ${opts.customerPhone}` : "",
     "",
     "Job:",
-    opts.jobDescription,
+    clipEmailJobText(opts.jobDescription),
     "",
     "Quinsta did not invent a number. Follow up if you want to quote this job.",
   ]
