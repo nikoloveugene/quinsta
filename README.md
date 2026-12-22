@@ -15,7 +15,7 @@ The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) s
 
 - Next.js (App Router) + TypeScript
 - Tailwind CSS + **daisyUI**
-- Durable JSON store via **Vercel Blob** in production (local `data/store.json` for offline/dev)
+- Durable store: **Vercel Blob** when `BLOB_READ_WRITE_TOKEN` is set; otherwise Postgres on the published Grok Build app, and local PGlite in `.pglite/`
 - Email: Resend when `RESEND_API_KEY` is set, otherwise mock inbox at `/admin/emails`
 - Quotes: Gemini when `GEMINI_API_KEY` is set, otherwise OpenAI or Anthropic, otherwise a deterministic mock grounded on the price book
 - Quote example file: with a model key, the extracted quote text is sent to the model and later quotes follow that stored layout. Without a key, the file is kept and the page says AI did not analyze it.
@@ -52,6 +52,7 @@ ANTHROPIC_API_KEY=    # alternative LLM
 NEXT_PUBLIC_APP_URL=http://127.0.0.1:4317
 # On Vercel, connect a private Blob store (BLOB_READ_WRITE_TOKEN / BLOB_STORE_ID)
 # so quotes and emails persist across serverless invocations.
+# On Grok Build, the published app uses its own Postgres database.
 ```
 
 ## Out of scope (this slice)

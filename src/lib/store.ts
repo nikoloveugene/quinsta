@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { get, put } from "@vercel/blob";
+import { sql } from "./db";
 import {
   DEFAULT_SETTINGS,
   SAMPLE_PRICE_BOOK,
@@ -8,6 +9,8 @@ import {
 } from "./seed";
 import { ensureSources } from "./price-book-rebuild";
 import type { StoreShape } from "./types";
+
+const STORE_ID = "default";
 
 const BLOB_PATH = "quinsta/store.json";
 
@@ -148,9 +151,28 @@ async function readFromDisk(): Promise<StoreShape | null> {
   }
 }
 
-async function writeToDisk(store: StoreShape): Promise<void> {
-  await fs.mkdir(dataDir(), { recursive: true });
-  await fs.writeFile(storePath(), JSON.stringify(store, null, 2), "utf8");
+async function readFromDatabase(): Promise<StoreShape | null> {
+  const rows = await sql<{ payload: StoreShape | string }>(
+    "select payload from quinsta_store where id = $1",
+    [STORE_ID],
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) return null;
+  const parsed =
+    typeof payload === "string"
+      ? (JSON.parse(payload) as Partial<StoreShape>)
+      : (payload as Partial<StoreShape>);
+  return mergeStore(parsed);
+}
+
+async function writeToDatabase(store: StoreShape): Promise<void> {
+  await sql(
+    `insert into quinsta_store (id, payload, updated_at)
+     values ($1, $2::jsonb, now())
+     on conflict (id) do update
+     set payload = excluded.payload, updated_at = now()`,
+    [STORE_ID, JSON.stringify(store)],
+  );
 }
 
 async function loadStore(): Promise<StoreShape> {
@@ -170,23 +192,16 @@ async function loadStore(): Promise<StoreShape> {
     return seeded;
   }
 
-  if (globalForStore.__quinstaStore) {
-    return globalForStore.__quinstaStore;
+  const fromDatabase = await readFromDatabase();
+  if (fromDatabase) {
+    globalForStore.__quinstaStore = fromDatabase;
+    return fromDatabase;
   }
 
   const fromDisk = await readFromDisk();
-  if (fromDisk) {
-    globalForStore.__quinstaStore = fromDisk;
-    return fromDisk;
-  }
-
-  const store = defaultStore();
+  const store = fromDisk ?? defaultStore();
   globalForStore.__quinstaStore = store;
-  try {
-    await writeToDisk(store);
-  } catch {
-    // memory-only fallback
-  }
+  await writeToDatabase(store);
   return store;
 }
 
@@ -202,11 +217,7 @@ export async function writeStore(store: StoreShape): Promise<void> {
     await writeToBlob(store);
     return;
   }
-  try {
-    await writeToDisk(store);
-  } catch {
-    // keep in-memory copy on read-only hosts without Blob
-  }
+  await writeToDatabase(store);
 }
 
 export async function updateStore(
