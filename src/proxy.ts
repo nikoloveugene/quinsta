@@ -10,7 +10,8 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next();
 
   if (isQuoteEmbed(request)) {
-    response.headers.set("Content-Security-Policy", "frame-ancestors *");
+    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
     return response;
   }
 
