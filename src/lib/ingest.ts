@@ -4,7 +4,7 @@ import {
   generateGeminiText,
   isModelQuotaError,
   modelKeyAvailable,
-  PRICE_BOOK_GEMINI_TIMEOUT_MS,
+  PRICE_BOOK_ANALYZE_GEMINI_TIMEOUT_MS,
   PRICE_BOOK_ROUTE_BUDGET_MS,
   throwIfModelFailed,
 } from "./model-provider";
@@ -253,7 +253,7 @@ function wait(ms: number): Promise<void> {
 function modelFailureMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "The model call failed.";
   const detail = isTimeoutError(err)
-    ? "The Gemini call timed out before the upload request time limit."
+    ? "The Gemini call timed out before the price read finished."
     : raw;
   return `AI could not read this source. ${detail} The file was kept, and the price book was not updated.`;
 }
@@ -263,7 +263,7 @@ function routeDeadline(startedAt = Date.now()): number {
 }
 
 function timeoutError(): Error {
-  const err = new Error("The Gemini call timed out before the upload request time limit.");
+  const err = new Error("The Gemini call timed out before the price read finished.");
   err.name = "TimeoutError";
   return err;
 }
@@ -271,7 +271,7 @@ function timeoutError(): Error {
 function attemptTimeoutMs(deadline: number): number {
   const remaining = deadline - Date.now() - 1500;
   if (remaining < 3000) throw timeoutError();
-  return Math.min(PRICE_BOOK_GEMINI_TIMEOUT_MS, remaining);
+  return Math.min(PRICE_BOOK_ANALYZE_GEMINI_TIMEOUT_MS, remaining);
 }
 
 function emptyModelReplyMessage(): string {

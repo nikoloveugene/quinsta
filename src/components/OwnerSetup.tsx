@@ -252,6 +252,8 @@ export function OwnerSetup({
       setup?: OwnerSetupState;
       items?: PriceItem[];
       clarification?: PriceBookClarificationState;
+      analysisPending?: boolean;
+      message?: string;
     }>(response, "Could not read the saved price file.");
     if (!response.ok) {
       throw new Error(data.error || "Could not read the saved price file.");
@@ -259,6 +261,12 @@ export function OwnerSetup({
     if (data.setup) setSetup(data.setup);
     if (data.items) setItems(data.items);
     if (data.clarification) setClarification(data.clarification);
+    if (data.analysisPending || data.setup?.analysisPending) {
+      throw new Error(
+        data.message ||
+          "The file was saved. AI is still reading the prices. Try again.",
+      );
+    }
     return data.setup;
   }
 

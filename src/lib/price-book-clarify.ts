@@ -37,7 +37,7 @@ function assistantMessages(questions: string[], warnings: string[]): PriceBookCl
   const lines = questions.length > 0 ? questions : warnings;
   return lines
     .map((content) => content.trim())
-    .filter(Boolean)
+    .filter((content) => content && !/timed out/i.test(content))
     .map((content) => ({ role: "assistant" as const, content }));
 }
 
@@ -194,6 +194,20 @@ export async function generatePriceBookFromSources(): Promise<ClarifyResult> {
   const current = await readStore();
   const clarification = current.priceBookClarification ?? [];
   const analyzed = await reanalyzeOwnerSources(current, clarification);
+
+  const stillPending = analyzed.sources.some((source) => source.analysisPending);
+  if (stillPending) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: analyzed.sources,
+    }));
+    return {
+      store,
+      warnings: analyzed.warnings.filter((warning) => !/timed out/i.test(warning)),
+      confident: false,
+      questions: [],
+    };
+  }
 
   if (!analyzed.confident) {
     const messages = appendUniqueAssistantMessages(

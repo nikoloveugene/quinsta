@@ -378,9 +378,16 @@ export default function PriceBookPage() {
           message?: string;
           error?: string;
           clarification?: PriceBookClarificationState;
+          analysisPending?: boolean;
         }>(analyzed, "Could not read the saved price file.");
         if (!analyzed.ok || !next.items) {
           throw new Error(next.error || "Could not read the saved price file.");
+        }
+        if (next.analysisPending) {
+          throw new Error(
+            next.message ||
+              "The file was saved. AI is still reading the prices. Try again.",
+          );
         }
         applyPriceBookResponse({
           items: next.items,

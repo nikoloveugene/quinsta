@@ -198,9 +198,9 @@ function geminiErrorDetail(payload: unknown): string {
 export const DEFAULT_GEMINI_TIMEOUT_MS = 25000;
 export const PRICE_BOOK_GEMINI_TIMEOUT_MS = 45000;
 export const PRICE_BOOK_ROUTE_BUDGET_MS = 50000;
-/** Follow-up model read after the file is already saved. Keep JSON inside a short gateway window. */
-export const PRICE_BOOK_ANALYZE_BUDGET_MS = 25000;
-export const PRICE_BOOK_ANALYZE_GEMINI_TIMEOUT_MS = 20000;
+/** Follow-up model read after the file is already saved. */
+export const PRICE_BOOK_ANALYZE_BUDGET_MS = 50000;
+export const PRICE_BOOK_ANALYZE_GEMINI_TIMEOUT_MS = 45000;
 
 export async function generateGeminiText(opts: {
   prompt: string;

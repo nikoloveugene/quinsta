@@ -33,6 +33,7 @@ export async function POST(request: Request) {
       clarification: clarificationState(result.store),
       setup: ownerSetupState(result.store),
       analysisPending: ownerSetupState(result.store).analysisPending,
+      confident: !ownerSetupState(result.store).analysisPending,
     });
   } catch (err) {
     if (isModelQuotaError(err)) {

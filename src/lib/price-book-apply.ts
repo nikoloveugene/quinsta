@@ -102,14 +102,14 @@ function pendingClarification(
 ): Pick<StoreShape, "priceBookClarification" | "priceBookClarificationPending"> {
   const extra = (questions.length > 0 ? questions : warnings)
     .map((content) => content.trim())
-    .filter(Boolean)
+    .filter((content) => content && !/timed out/i.test(content))
     .map((content) => ({ role: "assistant" as const, content }));
   return {
     priceBookClarification: [
       ...(current.priceBookClarification ?? []),
       ...extra,
     ].slice(-40),
-    priceBookClarificationPending: true,
+    priceBookClarificationPending: extra.length > 0,
   };
 }
 
@@ -212,9 +212,29 @@ export async function analyzeSavedUploads(): Promise<ApplyResult> {
     current,
     current.priceBookClarification ?? [],
   );
-  const sources = analyzed.sources.map((source) =>
-    source.kind === "sample" ? source : { ...source, analysisPending: false },
+  const sources = analyzed.sources;
+  const stillPending = ownerPriceSources(sources).some(
+    (source) => source.analysisPending,
   );
+  const timedOut = analyzed.warnings.some((warning) => /timed out/i.test(warning));
+
+  if (stillPending || timedOut) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: sources.map((source) =>
+        source.kind === "sample"
+          ? source
+          : { ...source, analysisPending: source.analysisPending || timedOut },
+      ),
+    }));
+    return {
+      store,
+      warnings: analyzed.warnings.filter((warning) => !/timed out/i.test(warning)),
+      changed: true,
+      message:
+        "The file was saved. AI is still reading the prices. Try again.",
+    };
+  }
 
   if (!analyzed.confident || !ownerSourcesConfident(sources)) {
     const store = await updateStore(() => ({
