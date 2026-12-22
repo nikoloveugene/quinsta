@@ -1,15 +1,25 @@
 import type { BusinessSettings, Quote, QuoteLineItem } from "./types";
 
+export type QuoteLayoutBlock =
+  | { type: "static"; text: string }
+  | { type: "customerName" }
+  | { type: "job" }
+  | { type: "quoteName" }
+  | { type: "lineItems"; linePattern: string }
+  | { type: "total"; label: string }
+  | { type: "assumptions"; heading: string }
+  | { type: "exclusions"; heading: string };
+
 export type QuoteFormatProfile = {
+  analyzed: boolean;
   sourceName: string;
-  title: string;
-  headings: string[];
-  lineItemStyle: "bullets" | "table" | "lines";
-  showSku: boolean;
-  showUnitPrice: boolean;
-  closingLines: string[];
   sampleText: string;
+  blocks?: QuoteLayoutBlock[];
+  limit?: string;
 };
+
+const NO_KEY_LIMIT =
+  "No model key is set. The quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format.";
 
 function money(n: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -18,51 +28,166 @@ function money(n: number): string {
   }).format(n);
 }
 
-function cleanLines(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+export function modelKeyAvailable(): boolean {
+  return Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
 }
 
-function isHeading(line: string): boolean {
-  if (line.length > 48) return false;
-  if (/\$\s*\d/.test(line)) return false;
-  if (/^(job|quote|estimate|scope|investment|total|terms|notes|assumptions|exclusions|not included)\b/i.test(line)) {
-    return true;
-  }
-  return /^[A-Z][A-Za-z0-9 /&-]{2,}$/.test(line) && !/[.!?]$/.test(line);
-}
-
-export function analyzeQuoteFormat(
+export function unanalyzedQuoteFormat(
   text: string,
   sourceName: string,
+  limit = NO_KEY_LIMIT,
 ): QuoteFormatProfile {
-  const lines = cleanLines(text);
-  const headings = lines.filter(isHeading).slice(0, 8);
-  const priced = lines.filter((line) => /\$\s*\d/.test(line));
-  const tableLike = priced.some(
-    (line) => line.includes("|") || /\t/.test(line) || /\s{2,}/.test(line),
-  );
-  const bulletLike = priced.some((line) => /^[-*•]/.test(line));
-  const totalIndex = lines.findIndex((line) => /^total\b/i.test(line));
-  const closingLines =
-    totalIndex >= 0
-      ? lines.slice(totalIndex + 1).filter((line) => !/\$\s*\d/.test(line)).slice(0, 8)
-      : lines.filter((line) =>
-          /thank|terms|valid|visit|disclaimer|not included/i.test(line),
-        ).slice(0, 6);
-
   return {
+    analyzed: false,
     sourceName,
-    title: headings[0] || lines[0] || "Estimate",
-    headings,
-    lineItemStyle: tableLike ? "table" : bulletLike ? "bullets" : "lines",
-    showSku: /\bsku\b/i.test(text),
-    showUnitPrice: /unit price|each|per /i.test(text) || priced.length > 0,
-    closingLines,
     sampleText: text.trim(),
+    limit,
   };
+}
+
+function isBlock(value: unknown): value is QuoteLayoutBlock {
+  if (!value || typeof value !== "object") return false;
+  const block = value as QuoteLayoutBlock;
+  if (block.type === "static") return typeof block.text === "string";
+  if (block.type === "lineItems") return typeof block.linePattern === "string";
+  if (block.type === "total") return typeof block.label === "string";
+  if (block.type === "assumptions" || block.type === "exclusions") {
+    return typeof block.heading === "string";
+  }
+  return (
+    block.type === "customerName" ||
+    block.type === "job" ||
+    block.type === "quoteName"
+  );
+}
+
+function parseModelLayout(raw: string): QuoteLayoutBlock[] | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  const parsed = JSON.parse(match[0]) as { blocks?: unknown };
+  if (!Array.isArray(parsed.blocks) || parsed.blocks.length === 0) return null;
+  const blocks = parsed.blocks.filter(isBlock);
+  if (!blocks.some((block) => block.type === "lineItems")) return null;
+  return blocks.length > 0 ? blocks : null;
+}
+
+async function analyzeWithOpenAI(
+  text: string,
+  apiKey: string,
+): Promise<QuoteLayoutBlock[] | null> {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "You extract the formatting of a shop quote. Return JSON only: {\"blocks\":[...]}. Keep the sample's wording, order, labels, and line-item pattern. Replace customer-specific names, job text, priced lines, and the total with slots. Use blocks of type static, customerName, job, quoteName, lineItems, total, assumptions, exclusions. A static block keeps reusable original text. A lineItems block has linePattern using {name} {sku} {quantity} {unit} {unitPrice} {lineTotal} and must match one priced line from the sample. A total block has the sample's total label. Do not invent a new layout.",
+        },
+        {
+          role: "user",
+          content: text,
+        },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`OpenAI error ${response.status}`);
+  const data = (await response.json()) as {
+    choices: { message: { content: string } }[];
+  };
+  return parseModelLayout(data.choices[0]?.message?.content ?? "");
+}
+
+async function analyzeWithAnthropic(
+  text: string,
+  apiKey: string,
+): Promise<QuoteLayoutBlock[] | null> {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: process.env.ANTHROPIC_MODEL ?? "claude-3-5-haiku-latest",
+      max_tokens: 2048,
+      messages: [
+        {
+          role: "user",
+          content: `Extract the formatting of this shop quote. Return JSON only: {"blocks":[...]}. Keep the sample's wording, order, labels, and line-item pattern. Replace customer-specific names, job text, priced lines, and the total with slots. Use blocks of type static, customerName, job, quoteName, lineItems, total, assumptions, exclusions. A static block keeps reusable original text. A lineItems block has linePattern using {name} {sku} {quantity} {unit} {unitPrice} {lineTotal} and must match one priced line from the sample. A total block has the sample's total label. Do not invent a new layout.\n\n${text}`,
+        },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`Anthropic error ${response.status}`);
+  const data = (await response.json()) as {
+    content: { type: string; text: string }[];
+  };
+  const raw = data.content.find((part) => part.type === "text")?.text ?? "";
+  return parseModelLayout(raw);
+}
+
+export async function analyzeQuoteFormatWithModel(
+  text: string,
+  sourceName: string,
+): Promise<QuoteFormatProfile> {
+  const openaiKey = process.env.OPENAI_API_KEY;
+  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+
+  if (!openaiKey && !anthropicKey) {
+    return unanalyzedQuoteFormat(text, sourceName);
+  }
+
+  const errors: string[] = [];
+  if (openaiKey) {
+    try {
+      const blocks = await analyzeWithOpenAI(text, openaiKey);
+      if (blocks) {
+        return {
+          analyzed: true,
+          sourceName,
+          sampleText: text.trim(),
+          blocks,
+        };
+      }
+      errors.push("OpenAI did not return a usable quote format.");
+    } catch (err) {
+      errors.push(
+        err instanceof Error ? err.message : "OpenAI analysis failed.",
+      );
+    }
+  }
+  if (anthropicKey) {
+    try {
+      const blocks = await analyzeWithAnthropic(text, anthropicKey);
+      if (blocks) {
+        return {
+          analyzed: true,
+          sourceName,
+          sampleText: text.trim(),
+          blocks,
+        };
+      }
+      errors.push("Anthropic did not return a usable quote format.");
+    } catch (err) {
+      errors.push(
+        err instanceof Error ? err.message : "Anthropic analysis failed.",
+      );
+    }
+  }
+
+  return unanalyzedQuoteFormat(
+    text,
+    sourceName,
+    `${errors.join(" ")} The file was saved, and later quotes still use the default format.`.trim(),
+  );
 }
 
 export function parseQuoteFormat(
@@ -72,61 +197,76 @@ export function parseQuoteFormat(
   if (!raw || raw.includes("{{quoteName}}")) return null;
   try {
     const parsed = JSON.parse(raw) as QuoteFormatProfile;
-    if (parsed?.sampleText && parsed.sourceName) return parsed;
+    if (parsed?.sourceName && parsed.sampleText) return parsed;
   } catch {
-    return analyzeQuoteFormat(raw, settings.quoteTemplateSource || "quote");
+    return unanalyzedQuoteFormat(
+      raw,
+      settings.quoteTemplateSource || "quote",
+    );
   }
   return null;
 }
 
-function formatLineItem(
-  item: QuoteLineItem,
-  profile: QuoteFormatProfile,
-): string {
-  const sku = profile.showSku ? ` (${item.sku})` : "";
-  const unitPrice = profile.showUnitPrice
-    ? ` · ${money(item.unitPrice)} / ${item.unit}`
-    : "";
-  if (profile.lineItemStyle === "table") {
-    return `${item.name}${sku} | ${item.quantity} ${item.unit}${unitPrice} | ${money(item.lineTotal)}`;
-  }
-  if (profile.lineItemStyle === "bullets") {
-    return `- ${item.name}${sku}: ${item.quantity} ${item.unit}${unitPrice} = ${money(item.lineTotal)}`;
-  }
-  return `${item.name}${sku}: ${item.quantity} ${item.unit}${unitPrice} = ${money(item.lineTotal)}`;
+export function analyzedQuoteFormat(
+  settings: BusinessSettings,
+): QuoteFormatProfile | null {
+  const profile = parseQuoteFormat(settings);
+  if (!profile?.analyzed || !profile.blocks?.length) return null;
+  return profile;
+}
+
+function fillLinePattern(pattern: string, item: QuoteLineItem): string {
+  return pattern
+    .replaceAll("{name}", item.name)
+    .replaceAll("{sku}", item.sku)
+    .replaceAll("{quantity}", String(item.quantity))
+    .replaceAll("{unit}", item.unit)
+    .replaceAll("{unitPrice}", money(item.unitPrice))
+    .replaceAll("{lineTotal}", money(item.lineTotal));
 }
 
 export function formatQuoteWithProfile(
   quote: Quote,
-  settings: BusinessSettings,
   profile: QuoteFormatProfile,
 ): string {
-  const lineHeading =
-    profile.headings.find((heading) =>
-      /line|item|scope|work|service/i.test(heading),
-    ) || "Line items";
-  const rows = [
-    profile.title,
-    "",
-    quote.quoteName ? `Quote: ${quote.quoteName}` : "",
-    `Job: ${quote.jobDescription}`,
-    "",
-    lineHeading,
-    ...quote.lineItems.map((item) => formatLineItem(item, profile)),
-    "",
-    `Total: ${money(quote.total)}`,
-  ].filter((line, index, all) => line !== "" || all[index - 1] !== "");
+  const blocks = profile.blocks ?? [];
+  const rows: string[] = [];
 
-  if (quote.assumptions.length > 0) {
-    rows.push("", "Assumptions:", ...quote.assumptions.map((item) => `- ${item}`));
+  for (const block of blocks) {
+    if (block.type === "static") {
+      rows.push(block.text);
+      continue;
+    }
+    if (block.type === "customerName") {
+      rows.push(quote.customerName);
+      continue;
+    }
+    if (block.type === "job") {
+      rows.push(quote.jobDescription);
+      continue;
+    }
+    if (block.type === "quoteName") {
+      rows.push(quote.quoteName || "Estimate");
+      continue;
+    }
+    if (block.type === "lineItems") {
+      rows.push(
+        ...quote.lineItems.map((item) => fillLinePattern(block.linePattern, item)),
+      );
+      continue;
+    }
+    if (block.type === "total") {
+      rows.push(`${block.label} ${money(quote.total)}`.trim());
+      continue;
+    }
+    if (block.type === "assumptions") {
+      rows.push(block.heading, ...quote.assumptions.map((item) => `- ${item}`));
+      continue;
+    }
+    if (block.type === "exclusions") {
+      rows.push(block.heading, ...quote.exclusions.map((item) => `- ${item}`));
+    }
   }
-  if (quote.exclusions.length > 0) {
-    rows.push("", "Not included:", ...quote.exclusions.map((item) => `- ${item}`));
-  }
-  if (profile.closingLines.length > 0) {
-    rows.push("", ...profile.closingLines);
-  } else {
-    rows.push("", settings.disclaimer);
-  }
+
   return rows.join("\n");
 }

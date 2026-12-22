@@ -40,6 +40,9 @@ export async function GET() {
     source: store.priceBookSource,
     sources: store.priceBookSources,
     settings: store.settings,
+    modelAvailable: Boolean(
+      process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY,
+    ),
   });
 }
 

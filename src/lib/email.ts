@@ -1,4 +1,4 @@
-import { formatQuoteWithProfile, parseQuoteFormat } from "./quote-format";
+import { analyzedQuoteFormat, formatQuoteWithProfile } from "./quote-format";
 import { buildQuotePdf } from "./quote-pdf";
 import { updateStore } from "./store";
 import type { BusinessSettings, EmailRecord, Quote } from "./types";
@@ -27,9 +27,9 @@ export function formatQuoteBody(
       ? `Quote sent to ${quote.customerName}`
       : `Your estimate from ${settings.businessName}`;
 
-  const profile = parseQuoteFormat(settings);
+  const profile = analyzedQuoteFormat(settings);
   const filled = profile
-    ? formatQuoteWithProfile(quote, settings, profile)
+    ? formatQuoteWithProfile(quote, profile)
     : [
         quote.quoteName ? `Quote: ${quote.quoteName}` : "",
         `Job: ${quote.jobDescription}`,

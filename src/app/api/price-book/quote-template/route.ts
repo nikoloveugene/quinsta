@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { fetchGoogleSource } from "@/lib/google-drive";
 import { extractUploadText } from "@/lib/extract-upload-text";
-import { analyzeQuoteFormat } from "@/lib/quote-format";
+import {
+  analyzeQuoteFormatWithModel,
+  unanalyzedQuoteFormat,
+} from "@/lib/quote-format";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 import { withTimeout } from "@/lib/with-timeout";
@@ -27,7 +30,22 @@ async function saveTemplate(opts: {
     );
   }
 
-  const profile = analyzeQuoteFormat(extracted.text, opts.fileName);
+  let profile;
+  try {
+    profile = await withTimeout(
+      analyzeQuoteFormatWithModel(extracted.text, opts.fileName),
+      25000,
+      "Quote format analysis took too long.",
+    );
+  } catch (err) {
+    profile = unanalyzedQuoteFormat(
+      extracted.text,
+      opts.fileName,
+      err instanceof Error
+        ? `${err.message} The file was saved, and later quotes still use the default format.`
+        : "Quote format analysis failed. The file was saved, and later quotes still use the default format.",
+    );
+  }
   const store = await updateStore((current) => ({
     ...current,
     settings: {
@@ -39,8 +57,13 @@ async function saveTemplate(opts: {
 
   return {
     settings: store.settings,
-    warnings: extracted.warnings,
+    warnings: [
+      ...extracted.warnings,
+      ...(profile.analyzed ? [] : [profile.limit || "AI did not analyze this quote file."]),
+    ],
     source: store.settings.quoteTemplateSource,
+    analyzed: profile.analyzed,
+    limit: profile.limit || null,
   };
 }
 

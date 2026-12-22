@@ -1,8 +1,8 @@
-import { parseQuoteFormat } from "./quote-format";
+import { analyzedQuoteFormat } from "./quote-format";
 import type { BusinessSettings } from "./types";
 
 export function quoteRules(settings: BusinessSettings): string {
-  const profile = parseQuoteFormat(settings);
+  const profile = analyzedQuoteFormat(settings);
   return [
     settings.instructions,
     profile

@@ -5,6 +5,34 @@ import { AdminNav } from "@/components/AdminNav";
 import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
 
+function quoteTemplateStatus(raw: string | undefined): {
+  analyzed: boolean;
+  limit: string;
+} {
+  if (!raw?.trim()) return { analyzed: false, limit: "" };
+  try {
+    const parsed = JSON.parse(raw) as {
+      analyzed?: boolean;
+      blocks?: unknown;
+      limit?: string;
+    };
+    const analyzed = Boolean(parsed.analyzed && Array.isArray(parsed.blocks) && parsed.blocks.length);
+    return {
+      analyzed,
+      limit: analyzed
+        ? ""
+        : parsed.limit ||
+          "This quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format.",
+    };
+  } catch {
+    return {
+      analyzed: false,
+      limit:
+        "This quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format.",
+    };
+  }
+}
+
 function MoreIcon() {
   return (
     <svg
@@ -34,6 +62,9 @@ export default function PriceBookPage() {
   const [driveUrl, setDriveUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [quoteTemplateSource, setQuoteTemplateSource] = useState("");
+  const [quoteTemplateAnalyzed, setQuoteTemplateAnalyzed] = useState(false);
+  const [quoteTemplateLimit, setQuoteTemplateLimit] = useState("");
+  const [modelAvailable, setModelAvailable] = useState(false);
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
   const [templateDriveUrl, setTemplateDriveUrl] = useState("");
   const [templateDragOver, setTemplateDragOver] = useState(false);
@@ -80,6 +111,7 @@ export default function PriceBookPage() {
         source?: string;
         sources?: PriceBookSource[];
         settings: BusinessSettings;
+        modelAvailable?: boolean;
       };
       if (!response.ok) throw new Error("Could not load price book.");
       setItems(data.items);
@@ -89,6 +121,10 @@ export default function PriceBookPage() {
       setInstructions(data.settings.instructions);
       setInstructionsDraft(data.settings.instructions);
       setQuoteTemplateSource(data.settings.quoteTemplateSource || "");
+      setModelAvailable(Boolean(data.modelAvailable));
+      const templateStatus = quoteTemplateStatus(data.settings.quoteTemplate);
+      setQuoteTemplateAnalyzed(templateStatus.analyzed);
+      setQuoteTemplateLimit(templateStatus.limit);
       setEditingInstructions(false);
       setEditingIndex(null);
       setDraft(null);
@@ -363,7 +399,7 @@ export default function PriceBookPage() {
     setUploadingTemplate(true);
     setError(null);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
+    const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       const body = new FormData();
       body.append("file", file);
@@ -375,6 +411,9 @@ export default function PriceBookPage() {
       const data = (await response.json()) as {
         error?: string;
         source?: string;
+        analyzed?: boolean;
+        limit?: string | null;
+        warnings?: string[];
         settings?: BusinessSettings;
       };
       if (!response.ok) {
@@ -382,6 +421,13 @@ export default function PriceBookPage() {
       }
       setQuoteTemplateSource(
         data.source || data.settings?.quoteTemplateSource || file.name,
+      );
+      const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
+      setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
+      setQuoteTemplateLimit(
+        data.analyzed
+          ? ""
+          : data.limit || templateStatus.limit || (data.warnings ?? []).join(" "),
       );
     } catch (err) {
       setError(
@@ -404,7 +450,7 @@ export default function PriceBookPage() {
     setUploadingTemplate(true);
     setError(null);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
+    const timeout = setTimeout(() => controller.abort(), 60000);
     try {
       const response = await fetch("/api/price-book/quote-template", {
         method: "POST",
@@ -415,6 +461,9 @@ export default function PriceBookPage() {
       const data = (await response.json()) as {
         error?: string;
         source?: string;
+        analyzed?: boolean;
+        limit?: string | null;
+        warnings?: string[];
         settings?: BusinessSettings;
       };
       if (!response.ok) {
@@ -422,6 +471,13 @@ export default function PriceBookPage() {
       }
       setQuoteTemplateSource(
         data.source || data.settings?.quoteTemplateSource || url,
+      );
+      const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
+      setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
+      setQuoteTemplateLimit(
+        data.analyzed
+          ? ""
+          : data.limit || templateStatus.limit || (data.warnings ?? []).join(" "),
       );
       setTemplateDriveUrl("");
     } catch (err) {
@@ -587,9 +643,16 @@ export default function PriceBookPage() {
                     the other Files types all work.
                   </p>
                   <p>
-                    Quinsta reads that file and writes every later quote in the
-                    same formatting.
+                    When a model key is set, Quinsta sends the extracted quote
+                    text to the model. Later quotes then follow that file&apos;s
+                    formatting.
                   </p>
+                  {!modelAvailable ? (
+                    <p>
+                      No model key is set. A quote file can still be uploaded,
+                      but AI will not analyze its formatting.
+                    </p>
+                  ) : null}
                 </div>
                 <input
                   ref={templateInputRef}
@@ -613,10 +676,21 @@ export default function PriceBookPage() {
                           {quoteTemplateSource}
                         </p>
                         <p className="mt-2 text-sm text-base-content/70">
-                          Later quotes follow the formatting in this file.
+                          {quoteTemplateAnalyzed
+                            ? "Later quotes follow the formatting in this file."
+                            : quoteTemplateLimit ||
+                              "This quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format."}
                         </p>
                       </div>
-                      <span className="badge badge-primary">Applied</span>
+                      <span
+                        className={`badge ${
+                          quoteTemplateAnalyzed
+                            ? "badge-primary"
+                            : "badge-warning"
+                        }`}
+                      >
+                        {quoteTemplateAnalyzed ? "Applied" : "Uploaded"}
+                      </span>
                     </div>
                   </div>
                 ) : (
@@ -666,7 +740,9 @@ export default function PriceBookPage() {
                 {uploadingTemplate ? (
                   <div className="flex items-center gap-2 text-sm text-base-content/75">
                     <span className="loading loading-spinner loading-sm text-primary" />
-                    Reading the quote file…
+                    {modelAvailable
+                      ? "Analyzing the quote file…"
+                      : "Reading the quote file…"}
                   </div>
                 ) : null}
               </div>

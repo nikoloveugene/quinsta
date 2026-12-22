@@ -18,6 +18,7 @@ The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) s
 - Durable JSON store via **Vercel Blob** in production (local `data/store.json` for offline/dev)
 - Email: Resend when `RESEND_API_KEY` is set, otherwise mock inbox at `/admin/emails`
 - Quotes: OpenAI or Anthropic when a key is set, otherwise a deterministic mock grounded on the price book
+- Quote example file: with a model key, the extracted quote text is sent to the model and later quotes follow that stored layout. Without a key, the file is kept and the page says AI did not analyze it.
 
 ## Run locally
 

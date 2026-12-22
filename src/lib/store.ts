@@ -56,6 +56,33 @@ function mergeStore(parsed: Partial<StoreShape>): StoreShape {
   if (mergedSettings.quoteTemplate.includes("{{quoteName}}")) {
     mergedSettings.quoteTemplate = "";
     mergedSettings.quoteTemplateSource = "";
+  } else if (mergedSettings.quoteTemplate.trim()) {
+    try {
+      const parsed = JSON.parse(mergedSettings.quoteTemplate) as {
+        analyzed?: boolean;
+        sourceName?: string;
+        sampleText?: string;
+        limit?: string;
+      };
+      if (parsed?.sampleText && parsed.sourceName && parsed.analyzed !== true) {
+        mergedSettings.quoteTemplate = JSON.stringify({
+          analyzed: false,
+          sourceName: parsed.sourceName,
+          sampleText: parsed.sampleText,
+          limit:
+            parsed.limit ||
+            "This quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format.",
+        });
+      }
+    } catch {
+      mergedSettings.quoteTemplate = JSON.stringify({
+        analyzed: false,
+        sourceName: mergedSettings.quoteTemplateSource || "quote",
+        sampleText: mergedSettings.quoteTemplate,
+        limit:
+          "This quote file was saved, but AI did not analyze its formatting. Later quotes still use the default format.",
+      });
+    }
   }
   if (mergedSettings.siteKey === "qs_demo_landscaping") {
     mergedSettings.siteKey = DEFAULT_SETTINGS.siteKey;
