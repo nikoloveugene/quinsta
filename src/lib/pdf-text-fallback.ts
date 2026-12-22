@@ -1,5 +1,10 @@
 import { inflateSync } from "zlib";
 
+const MAX_STREAMS = 80;
+const MAX_STREAM_BYTES = 1_500_000;
+const MAX_TOTAL_INFLATED_BYTES = 4_000_000;
+const MAX_OPERATOR_CHARS = 1_500_000;
+
 function decodePdfLiteral(value: string): string {
   return value.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, (_match, token: string) => {
     if (token === "n") return "\n";
@@ -24,7 +29,7 @@ function extractStreams(buffer: Buffer): Buffer[] {
   const streams: Buffer[] = [];
   let index = 0;
 
-  while (index < latin.length) {
+  while (index < latin.length && streams.length < MAX_STREAMS) {
     const streamAt = latin.indexOf("stream", index);
     if (streamAt < 0) break;
     if (streamAt >= 3 && latin.slice(streamAt - 3, streamAt) === "end") {
@@ -49,28 +54,42 @@ function extractStreams(buffer: Buffer): Buffer[] {
   return streams;
 }
 
-function inflateStream(stream: Buffer): string {
+function inflateStream(stream: Buffer, remainingBytes: number): string | null {
+  if (remainingBytes <= 0) return null;
+  const maxOutputLength = Math.min(MAX_STREAM_BYTES, remainingBytes);
   try {
-    return inflateSync(stream).toString("latin1");
-  } catch {
+    return inflateSync(stream, { maxOutputLength }).toString("latin1");
+  } catch (err) {
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: string }).code)
+        : "";
+    if (code === "ERR_BUFFER_TOO_LARGE" || /maxOutputLength|too large/i.test(String(err))) {
+      return null;
+    }
+    if (stream.length > maxOutputLength) return null;
     return stream.toString("latin1");
   }
 }
 
 function textFromOperators(content: string): string {
+  const source =
+    content.length > MAX_OPERATOR_CHARS
+      ? content.slice(0, MAX_OPERATOR_CHARS)
+      : content;
   const lines: string[] = [];
   const tj = /\((?:\\.|[^\\)])*\)\s*Tj/g;
   const hexTj = /<([0-9A-Fa-f\s]+)>\s*Tj/g;
   const tjArray = /\[(.*?)\]\s*TJ/g;
 
-  for (const match of content.matchAll(tj)) {
+  for (const match of source.matchAll(tj)) {
     const literal = match[0].slice(0, match[0].lastIndexOf(")"));
     lines.push(decodePdfLiteral(literal.slice(1)));
   }
-  for (const match of content.matchAll(hexTj)) {
+  for (const match of source.matchAll(hexTj)) {
     lines.push(decodePdfHex(match[1] ?? ""));
   }
-  for (const match of content.matchAll(tjArray)) {
+  for (const match of source.matchAll(tjArray)) {
     const parts = [...(match[1] ?? "").matchAll(/\((?:\\.|[^\\)])*\)|<([0-9A-Fa-f\s]+)>/g)];
     const text = parts
       .map((part) =>
@@ -88,9 +107,16 @@ function textFromOperators(content: string): string {
 /** Read text from a normal text PDF when the PDF.js worker is unavailable. */
 export function extractPdfTextFallback(buffer: Buffer): string {
   if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") return "";
-  return extractStreams(buffer)
-    .map((stream) => textFromOperators(inflateStream(stream)))
-    .filter((text) => text.trim())
-    .join("\n")
-    .trim();
+  const texts: string[] = [];
+  let inflatedBytes = 0;
+  for (const stream of extractStreams(buffer)) {
+    const remaining = MAX_TOTAL_INFLATED_BYTES - inflatedBytes;
+    if (remaining <= 0) break;
+    const inflated = inflateStream(stream, remaining);
+    if (inflated == null) continue;
+    inflatedBytes += inflated.length;
+    const text = textFromOperators(inflated);
+    if (text.trim()) texts.push(text);
+  }
+  return texts.join("\n").trim();
 }
