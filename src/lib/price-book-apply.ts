@@ -136,9 +136,11 @@ export async function addUploadedFiles(
       savedAny = true;
       if (!ingested.confident) {
         allConfident = false;
-        warnings.push(
-          `AI is not confident about ${file.fileName}. The file was kept, and the price book was not updated from mapped file rows.`,
-        );
+        if (ingested.questions.length > 0) {
+          warnings.push(
+            `AI is not confident about ${file.fileName}. The file was kept, and the price book was not updated from mapped file rows.`,
+          );
+        }
       }
       const existingIndex = sources.findIndex(
         (source) =>

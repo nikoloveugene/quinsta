@@ -1,4 +1,8 @@
-import { analyzePriceBookText, NO_MODEL_WARNING } from "./ingest";
+import {
+  analyzePriceBookText,
+  NO_MODEL_WARNING,
+  specificAmbiguityQuestions,
+} from "./ingest";
 import { isModelQuotaError, modelKeyAvailable } from "./model-provider";
 import { ownerPriceSources } from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -103,10 +107,11 @@ export async function reanalyzeOwnerSources(
     }
   }
 
-  if (!confident && questions.length === 0 && modelKeyAvailable()) {
-    questions.push(
-      "Some prices or services in this file are unclear. Which items and prices should go in the price book?",
-    );
+  if (!confident && questions.length === 0 && warnings.length === 0 && modelKeyAvailable()) {
+    const sourceText = ownerPriceSources(sources)
+      .map((source) => source.extractedText)
+      .join("\n");
+    questions.push(...specificAmbiguityQuestions(sourceText));
   }
 
   return {

@@ -32,12 +32,6 @@ export type PriceBookAnalysis = {
 const NO_MODEL_WARNING =
   "AI cannot read this source because no model key is set. The file was kept. The price book was not written from mapped file rows.";
 
-const MODEL_FAILED_QUESTION =
-  "AI could not finish reading this source. The file was kept, and the price book was not updated. Which items and prices should I use?";
-
-const UNCLEAR_QUESTION =
-  "Some prices or services in this file are unclear. Which items and prices should go in the price book?";
-
 const PRICE_BOOK_PROMPT = `You read a shop price source and decide whether you can build an accurate price book.
 
 Return JSON:
@@ -46,7 +40,10 @@ Return JSON:
 Rules:
 - Set confident to true only when the source is clear and every price you return is accurate.
 - If anything is unclear, ambiguous, missing a price, or could be read more than one way, set confident to false, return follow-up questions for the shop owner, and return an empty items array.
-- Ask specific questions. Do not guess.
+- Each question must name the exact item, price, unit, or quote the conflicting source lines.
+- Do not ask a generic question such as which items and prices to use.
+- Do not ask the owner to retype the whole price list.
+- Do not guess.
 - Only include items and prices that appear in the source or in the owner's answers.
 - Do not invent a price.
 - Skip headers, page markers, and lines with no price.`;
@@ -93,6 +90,177 @@ function cleanQuestions(value: unknown): string[] {
     .slice(0, 8);
 }
 
+function sourceLines(source: string): string[] {
+  return source
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(
+      (line) =>
+        line &&
+        !/^--\s*\d+\s+of\s+\d+\s*--$/i.test(line) &&
+        !/^(sku|name|service|item|unit|price|category)(\s*,\s*(sku|name|service|item|unit|price|category))+$/i.test(
+          line,
+        ),
+    );
+}
+
+function looksLikePriceRow(line: string): boolean {
+  return (
+    /[,|\t]/.test(line) ||
+    /\$\s*\d/.test(line) ||
+    /\b(hour|hr|yard|visit|job|each|sq|ft|week|month)\b/i.test(line)
+  );
+}
+
+function compactPriceLine(line: string): string {
+  return line.replace(/(\d),(\d{3})\b/g, "$1$2").replace(/,/g, " ");
+}
+
+function linePrice(line: string): string | null {
+  const compact = compactPriceLine(line);
+  const dollar = compact.match(/\$\s*\d+(?:\.\d{1,2})?/);
+  if (dollar) return dollar[0].replace(/\s+/g, "");
+  const decimal = compact.match(/\b\d+\.\d{2}\b/);
+  if (decimal) return decimal[0];
+  if (!looksLikePriceRow(line)) return null;
+  const nums = [...compact.matchAll(/\b\d+(?:\.\d{1,2})?\b/g)];
+  return nums.at(-1)?.[0] ?? null;
+}
+
+function lineName(line: string): string {
+  return compactPriceLine(line)
+    .replace(/\$?\d+(?:\.\d{1,2})?/g, " ")
+    .replace(/[,|/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGenericQuestion(question: string): boolean {
+  const text = question.toLowerCase();
+  return (
+    text.includes("which items and prices") ||
+    text.includes("retype") ||
+    text.includes("whole price list") ||
+    text.includes("type the items and prices") ||
+    text.includes("some prices or services") ||
+    text.includes("could not finish reading")
+  );
+}
+
+function questionIsSpecific(question: string, source: string): boolean {
+  if (!question || isGenericQuestion(question)) return false;
+  const lower = question.toLowerCase();
+  const lines = sourceLines(source);
+  if (lines.some((line) => line.length >= 8 && lower.includes(line.toLowerCase()))) {
+    return true;
+  }
+  if (
+    lines.some((line) => {
+      const name = lineName(line).toLowerCase();
+      return name.length >= 4 && lower.includes(name);
+    })
+  ) {
+    return true;
+  }
+  return /\$?\d+(?:\.\d{1,2})?/.test(question) && /(price|unit|hour|yard|visit|job|item|line)/i.test(question);
+}
+
+export function specificAmbiguityQuestions(
+  source: string,
+  modelQuestions: string[] = [],
+): string[] {
+  const specific = modelQuestions.filter((question) =>
+    questionIsSpecific(question, source),
+  );
+  if (specific.length > 0) return specific.slice(0, 8);
+
+  const lines = sourceLines(source);
+  const questions: string[] = [];
+  const byName = new Map<string, string[]>();
+
+  for (const line of lines) {
+    const name = lineName(line);
+    const price = linePrice(line);
+    if (name) {
+      const key = name.toLowerCase();
+      byName.set(key, [...(byName.get(key) ?? []), line]);
+    }
+    if (name && !price && looksLikePriceRow(line)) {
+      questions.push(
+        `The source line "${line}" has an item name but no price. What price should I use for ${name}?`,
+      );
+    } else if (
+      price &&
+      name &&
+      !/\b(hour|hr|yard|visit|job|each|sq|ft|week|month)\b/i.test(line)
+    ) {
+      questions.push(
+        `The source line "${line}" has a price but no clear unit. Is ${name} priced per hour, visit, yard, or job?`,
+      );
+    }
+  }
+
+  for (const group of byName.values()) {
+    const prices = [...new Set(group.map(linePrice).filter(Boolean))];
+    if (group.length > 1 && prices.length > 1) {
+      questions.push(
+        `These source lines conflict: ${group.map((line) => `"${line}"`).join(" and ")}. Which item name, price, or unit should I use?`,
+      );
+    }
+  }
+
+  if (questions.length > 0) return [...new Set(questions)].slice(0, 8);
+
+  const sample = (lines.filter(looksLikePriceRow).length > 0
+    ? lines.filter(looksLikePriceRow)
+    : lines
+  ).slice(0, 4);
+  if (sample.length === 0) {
+    return [
+      "The source text has no readable price lines. Upload a clearer file that shows each item name, unit, and price.",
+    ];
+  }
+  return [
+    `I could not confirm these source lines: ${sample.map((line) => `"${line}"`).join("; ")}. Which of those lines has the wrong item name, price, or unit?`,
+  ];
+}
+
+function modelFailureMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "The model call failed.";
+  const detail =
+    err instanceof Error &&
+    (err.name === "TimeoutError" || err.name === "AbortError")
+      ? "The Gemini call timed out after 25 seconds."
+      : raw;
+  return `AI could not read this source. ${detail} The file was kept, and the price book was not updated.`;
+}
+
+function emptyModelReplyMessage(): string {
+  return "AI could not read this source. The model returned an empty reply. The file was kept, and the price book was not updated.";
+}
+
+function invalidModelReplyMessage(): string {
+  return "AI could not read this source. The model reply was not valid JSON. The file was kept, and the price book was not updated.";
+}
+
+function parseModelJson(raw: string): {
+  confident?: unknown;
+  questions?: unknown;
+  items?: unknown;
+} | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]) as {
+      confident?: unknown;
+      questions?: unknown;
+      items?: unknown;
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function clarificationContext(
   text: string,
   clarification: PriceBookClarificationMessage[] = [],
@@ -109,16 +277,15 @@ export function interpretPriceBookModelReply(
   raw: string,
   source: string,
 ): PriceBookAnalysis {
-  const match = raw.match(/\{[\s\S]*\}/);
-  let parsed: {
-    confident?: unknown;
-    questions?: unknown;
-    items?: unknown;
-  } = {};
-  try {
-    parsed = JSON.parse(match?.[0] ?? "{}") as typeof parsed;
-  } catch {
-    parsed = {};
+  const parsed = parseModelJson(raw);
+  if (!parsed) {
+    return {
+      items: [],
+      method: "model",
+      warnings: [invalidModelReplyMessage()],
+      confident: false,
+      questions: [],
+    };
   }
 
   const questions = cleanQuestions(parsed.questions);
@@ -133,7 +300,7 @@ export function interpretPriceBookModelReply(
         "AI is not confident the source prices are clear. The price book was not written.",
       ],
       confident: false,
-      questions: questions.length > 0 ? questions : [UNCLEAR_QUESTION],
+      questions: specificAmbiguityQuestions(source, questions),
     };
   }
 
@@ -217,9 +384,7 @@ export async function analyzePriceBookText(
         "Could not read text from that source. The file was kept. The price book was not written.",
       ],
       confident: false,
-      questions: [
-        "I could not read text from that file. Can you upload a clearer file, or type the items and prices?",
-      ],
+      questions: [],
     };
   }
 
@@ -239,6 +404,24 @@ export async function analyzePriceBookText(
     const raw = geminiApiKey()
       ? await analyzePriceBookWithGemini(text, clarification)
       : await analyzePriceBookWithOpenAI(text, clarification);
+    if (!raw.trim()) {
+      return {
+        items: [],
+        method,
+        warnings: [emptyModelReplyMessage()],
+        confident: false,
+        questions: [],
+      };
+    }
+    if (!parseModelJson(raw)) {
+      return {
+        items: [],
+        method,
+        warnings: [invalidModelReplyMessage()],
+        confident: false,
+        questions: [],
+      };
+    }
     const interpreted = interpretPriceBookModelReply(raw, groundedSource);
     return {
       ...interpreted,
@@ -249,11 +432,9 @@ export async function analyzePriceBookText(
     return {
       items: [],
       method,
-      warnings: [
-        "Price-book analysis could not use the model. The price book was not written from mapped file rows.",
-      ],
+      warnings: [modelFailureMessage(err)],
       confident: false,
-      questions: [MODEL_FAILED_QUESTION],
+      questions: [],
     };
   }
 }

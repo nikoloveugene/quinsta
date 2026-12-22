@@ -170,7 +170,29 @@ async function throwIfGeminiFailed(
       `Gemini model ${model} is shut down or unknown. Set GEMINI_MODEL to a current model.`,
     );
   }
-  throw new Error(`Gemini error ${response.status} for model ${model}`);
+  const detail = geminiErrorDetail(payload);
+  throw new Error(
+    detail
+      ? `Gemini error ${response.status} for model ${model}: ${detail}`
+      : `Gemini error ${response.status} for model ${model}`,
+  );
+}
+
+function geminiErrorDetail(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  const error = (payload as { error?: { message?: unknown; status?: unknown } })
+    .error;
+  const message =
+    typeof error?.message === "string"
+      ? error.message
+      : typeof error?.status === "string"
+        ? error.status
+        : "";
+  return message
+    .replace(/AIza[0-9A-Za-z_-]+/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
 }
 
 export async function generateGeminiText(opts: {
