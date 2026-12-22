@@ -10,7 +10,6 @@ import {
 } from "./model-provider";
 import {
   isModelReadFailureMessage,
-  ownerAnalysisPending,
   ownerPriceSources,
 } from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -197,15 +196,6 @@ function appendUniqueAssistantMessages(
 export async function generatePriceBookFromSources(): Promise<ClarifyResult> {
   const current = await readStore();
   const clarification = current.priceBookClarification ?? [];
-  if (ownerAnalysisPending(current)) {
-    return {
-      store: current,
-      warnings: [],
-      confident: false,
-      questions: [],
-    };
-  }
-
   const ownerSources = ownerPriceSources(current.priceBookSources);
   const alreadyRead =
     ownerSources.length > 0 &&

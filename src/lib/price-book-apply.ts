@@ -240,8 +240,7 @@ export async function analyzeSavedUploads(): Promise<ApplyResult> {
       store,
       warnings: analyzed.warnings.filter((warning) => !/timed out/i.test(warning)),
       changed: true,
-      message:
-        "The file was saved. AI is still reading the prices. Try again.",
+      message: "Reading the saved price file…",
     };
   }
 

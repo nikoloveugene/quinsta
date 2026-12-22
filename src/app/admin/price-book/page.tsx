@@ -10,7 +10,10 @@ import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
 import { readApiJson } from "@/lib/read-api-json";
 import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
-import { waitForPriceRead } from "@/lib/wait-for-price-read";
+import {
+  PRICE_READ_STATUS,
+  waitForPriceRead,
+} from "@/lib/wait-for-price-read";
 
 function quoteTemplateStatus(raw: string | undefined): {
   analyzed: boolean;
@@ -1188,7 +1191,7 @@ export default function PriceBookPage() {
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
                     <span className="loading loading-spinner loading-lg text-primary" />
                     <p className="text-sm font-medium text-base-content">
-                      Updating price book
+                      {PRICE_READ_STATUS}
                     </p>
                   </div>
                 ) : null}

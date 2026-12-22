@@ -1,4 +1,5 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { keepBackgroundWork } from "@/lib/keep-background-work";
 import {
   isModelQuotaError,
   PRICE_BOOK_HOST_RESPONSE_MS,
@@ -132,17 +133,20 @@ async function handleSetupPost(request: Request, viewerSub: string) {
 
     try {
       const job = generatePriceBookFromSources();
+      keepBackgroundWork(job);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const outcome = await Promise.race([
         job.then((result) => ({ pending: false as const, result })),
         new Promise<{ pending: true }>((resolve) => {
-          setTimeout(
+          timer = setTimeout(
             () => resolve({ pending: true }),
             PRICE_BOOK_HOST_RESPONSE_MS,
           );
         }),
       ]);
+      if (timer) clearTimeout(timer);
       if (outcome.pending) {
-        after(() => job.then(() => undefined).catch(() => undefined));
+        keepBackgroundWork(job);
         const store = await readStore();
         const setupAfter = ownerSetupState(store);
         return NextResponse.json({
@@ -156,7 +160,7 @@ async function handleSetupPost(request: Request, viewerSub: string) {
           questions: [],
           clarification: clarificationState(store),
           analysisPending: true,
-          message: "The file was saved. AI is still reading the prices.",
+          message: "Reading the saved price file…",
         });
       }
       const result = outcome.result;
@@ -174,7 +178,7 @@ async function handleSetupPost(request: Request, viewerSub: string) {
         clarification: clarificationState(store),
         analysisPending: setupAfter.analysisPending,
         message: setupAfter.analysisPending
-          ? "The file was saved. AI is still reading the prices."
+          ? "Reading the saved price file…"
           : undefined,
       });
     } catch (err) {

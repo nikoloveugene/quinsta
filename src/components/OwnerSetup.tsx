@@ -13,7 +13,10 @@ import { DEFAULT_SETTINGS } from "@/lib/seed";
 import { readApiJson } from "@/lib/read-api-json";
 import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { PriceItem } from "@/lib/types";
-import { waitForPriceRead } from "@/lib/wait-for-price-read";
+import {
+  PRICE_READ_STATUS,
+  waitForPriceRead,
+} from "@/lib/wait-for-price-read";
 
 const STEPS: { id: Exclude<OwnerSetupStep, "generate">; title: string }[] = [
   { id: "files", title: "Pricing source files" },
@@ -58,6 +61,7 @@ export function OwnerSetup({
   const [items, setItems] = useState<PriceItem[]>(initialItems);
   const [loading, setLoading] = useState(!initialSetup);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const [phase, setPhase] = useState<"welcome" | "guide" | "ready">(
     initialSetup?.complete
       ? "ready"
@@ -84,6 +88,7 @@ export function OwnerSetup({
   async function load(silent = false) {
     if (!silent) setLoading(true);
     setError(null);
+    setStatus(null);
     try {
       const response = await fetch("/api/price-book", {
         cache: "no-store",
@@ -115,13 +120,17 @@ export function OwnerSetup({
         setPhase("welcome");
       }
       if (data.setup.analysisPending) {
+        setLoading(false);
         try {
+          setStatus(PRICE_READ_STATUS);
           await analyzeSavedFiles();
+          setStatus(null);
         } catch (err) {
+          setStatus(null);
           setError(
             err instanceof Error
               ? err.message
-              : "The file was saved. Quinsta could not finish reading it. Try again.",
+              : "Quinsta could not finish reading the saved file. Try again.",
           );
         }
       }
@@ -178,10 +187,12 @@ export function OwnerSetup({
   async function generateList() {
     setGenerating(true);
     setError(null);
+    setStatus(null);
     try {
       let data = await postSetup({ action: "generate" });
       if (data.analysisPending || data.setup?.analysisPending) {
-        const finished = await waitForPriceRead(data);
+        setStatus(PRICE_READ_STATUS);
+        const finished = await waitForPriceRead(data, setStatus);
         if (finished.setup) setSetup(finished.setup);
         if (finished.items) setItems(finished.items);
         if (finished.clarification) setClarification(finished.clarification);
@@ -189,16 +200,21 @@ export function OwnerSetup({
       }
       setItems(data.items ?? []);
       if (data.setup?.analysisPending) {
-        setError(
-          "The file was saved. AI is still reading the prices. Try again.",
-        );
-        setPhase("guide");
-      } else if (data.setup?.complete && data.confident !== false) {
+        setStatus(PRICE_READ_STATUS);
+        const finished = await waitForPriceRead(data, setStatus);
+        if (finished.setup) setSetup(finished.setup);
+        if (finished.items) setItems(finished.items);
+        data = await postSetup({ action: "generate" });
+        setItems(data.items ?? []);
+      }
+      setStatus(null);
+      if (data.setup?.complete && data.confident !== false) {
         setPhase("ready");
       } else {
         setPhase("guide");
       }
     } catch (err) {
+      setStatus(null);
       setError(
         err instanceof Error ? err.message : "Could not generate the price book.",
       );
@@ -276,10 +292,14 @@ export function OwnerSetup({
     if (data.setup) setSetup(data.setup);
     if (data.items) setItems(data.items);
     if (data.clarification) setClarification(data.clarification);
-    const finished = await waitForPriceRead(data);
+    if (data.analysisPending || data.setup?.analysisPending) {
+      setStatus(PRICE_READ_STATUS);
+    }
+    const finished = await waitForPriceRead(data, setStatus);
     if (finished.setup) setSetup(finished.setup);
     if (finished.items) setItems(finished.items);
     if (finished.clarification) setClarification(finished.clarification);
+    setStatus(null);
     return finished.setup ?? data.setup;
   }
 
@@ -302,6 +322,7 @@ export function OwnerSetup({
     if (files.length === 0) return;
     setUploadingFiles(true);
     setError(null);
+    setStatus(null);
     let fileSaved = false;
     try {
       const body = new FormData();
@@ -324,13 +345,16 @@ export function OwnerSetup({
       if (data.clarification) setClarification(data.clarification);
       let nextSetup = data.setup ?? (await refreshSetup());
       if (data.analysisPending || nextSetup?.analysisPending) {
+        setStatus(PRICE_READ_STATUS);
         nextSetup = (await analyzeSavedFiles()) ?? nextSetup;
       }
+      setStatus(null);
       await maybeGenerate(nextSetup);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Upload failed.";
+      setStatus(null);
       setError(
-        fileSaved
+        fileSaved && !/^The file was saved\./.test(message)
           ? `The file was saved. ${message}`
           : message,
       );
@@ -579,7 +603,9 @@ export function OwnerSetup({
                       )}
                     </button>
                   </div>
-                  {generating ? (
+                  {status ? (
+                    <p className="mt-3 text-sm text-base-content/75">{status}</p>
+                  ) : generating ? (
                     <p className="mt-3 text-sm text-base-content/75">
                       Building your price book list…
                     </p>
@@ -646,6 +672,11 @@ export function OwnerSetup({
               </section>
             ) : null}
 
+            {status && phase !== "guide" ? (
+              <div className="alert mt-6 text-sm">
+                <span>{status}</span>
+              </div>
+            ) : null}
             {error ? (
               <div className="alert alert-error mt-6 text-sm">
                 <span>{error}</span>
