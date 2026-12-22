@@ -33,10 +33,10 @@ export default function PriceBookPage() {
   const [sources, setSources] = useState<PriceBookSource[]>([]);
   const [driveUrl, setDriveUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
-  const [quoteTemplate, setQuoteTemplate] = useState("");
-  const [quoteTemplateDraft, setQuoteTemplateDraft] = useState("");
-  const [editingTemplate, setEditingTemplate] = useState(false);
-  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [quoteTemplateSource, setQuoteTemplateSource] = useState("");
+  const [uploadingTemplate, setUploadingTemplate] = useState(false);
+  const [templateDriveUrl, setTemplateDriveUrl] = useState("");
+  const [templateDragOver, setTemplateDragOver] = useState(false);
   const [listReveal, setListReveal] = useState(0);
   const [generatingExample, setGeneratingExample] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -46,6 +46,7 @@ export default function PriceBookPage() {
   const [instructionsDraft, setInstructionsDraft] = useState("");
   const [savingInstructions, setSavingInstructions] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const templateInputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef(items);
   const savedItemsRef = useRef("");
 
@@ -87,10 +88,8 @@ export default function PriceBookPage() {
       setSources(data.sources ?? []);
       setInstructions(data.settings.instructions);
       setInstructionsDraft(data.settings.instructions);
-      setQuoteTemplate(data.settings.quoteTemplate || "");
-      setQuoteTemplateDraft(data.settings.quoteTemplate || "");
+      setQuoteTemplateSource(data.settings.quoteTemplateSource || "");
       setEditingInstructions(false);
-      setEditingTemplate(false);
       setEditingIndex(null);
       setDraft(null);
     } catch (err) {
@@ -137,35 +136,6 @@ export default function PriceBookPage() {
   function cancelEditInstructions() {
     setInstructionsDraft(instructions);
     setEditingInstructions(false);
-  }
-
-  function startEditTemplate() {
-    setQuoteTemplateDraft(quoteTemplate);
-    setEditingTemplate(true);
-  }
-
-  function cancelEditTemplate() {
-    setQuoteTemplateDraft(quoteTemplate);
-    setEditingTemplate(false);
-  }
-
-  async function submitTemplate() {
-    setSavingTemplate(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/price-book", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quoteTemplate: quoteTemplateDraft }),
-      });
-      if (!response.ok) throw new Error("Could not update the quote template.");
-      setQuoteTemplate(quoteTemplateDraft);
-      setEditingTemplate(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update.");
-    } finally {
-      setSavingTemplate(false);
-    }
   }
 
   async function submitInstructions() {
@@ -389,6 +359,85 @@ export default function PriceBookPage() {
     }
   }
 
+  async function uploadQuoteTemplate(file: File) {
+    setUploadingTemplate(true);
+    setError(null);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/price-book/quote-template", {
+        method: "POST",
+        body,
+        signal: controller.signal,
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        source?: string;
+        settings?: BusinessSettings;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Could not read that quote file.");
+      }
+      setQuoteTemplateSource(
+        data.source || data.settings?.quoteTemplateSource || file.name,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error && err.name === "AbortError"
+          ? "Quote file timed out. Try a smaller PDF or Word file."
+          : err instanceof Error
+            ? err.message
+            : "Could not read that quote file.",
+      );
+    } finally {
+      clearTimeout(timeout);
+      setUploadingTemplate(false);
+      if (templateInputRef.current) templateInputRef.current.value = "";
+    }
+  }
+
+  async function addQuoteTemplateLink() {
+    const url = templateDriveUrl.trim();
+    if (!url) return;
+    setUploadingTemplate(true);
+    setError(null);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    try {
+      const response = await fetch("/api/price-book/quote-template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+        signal: controller.signal,
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        source?: string;
+        settings?: BusinessSettings;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Could not read that quote link.");
+      }
+      setQuoteTemplateSource(
+        data.source || data.settings?.quoteTemplateSource || url,
+      );
+      setTemplateDriveUrl("");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.name === "AbortError"
+          ? "That quote link timed out."
+          : err instanceof Error
+            ? err.message
+            : "Could not read that quote link.",
+      );
+    } finally {
+      clearTimeout(timeout);
+      setUploadingTemplate(false);
+    }
+  }
+
   async function generateExampleQuote() {
     setGeneratingExample(true);
     setError(null);
@@ -515,72 +564,111 @@ export default function PriceBookPage() {
                 </div>
               </div>
 
-              <div className="space-y-3 border-b border-primary/25 pb-8">
+              <div
+                className="space-y-3 border-b border-primary/25 pb-8"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setTemplateDragOver(true);
+                }}
+                onDragLeave={() => setTemplateDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setTemplateDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void uploadQuoteTemplate(file);
+                }}
+              >
                 <h2 className="font-display text-xl font-semibold">
-                  Quote example template
+                  Quote example
                 </h2>
                 <div className="space-y-2 text-sm text-base-content/75">
                   <p>
-                    This is the example Quinsta follows when it writes a quote.
-                    Use placeholders for the job, line items, total, assumptions,
-                    and exclusions.
+                    Upload the quote you send today. Google Doc, Word, PDF, and
+                    the other Files types all work.
                   </p>
                   <p>
-                    After you change source files, run an example quote and
-                    check that the email matches this template.
+                    Quinsta reads that file and writes every later quote in the
+                    same formatting.
                   </p>
                 </div>
-                {editingTemplate ? (
-                  <textarea
-                    className="textarea textarea-bordered min-h-36 w-full text-sm"
-                    value={quoteTemplateDraft}
-                    onChange={(e) => setQuoteTemplateDraft(e.target.value)}
-                    placeholder="Quote: {{quoteName}}"
-                    autoFocus
-                  />
+                <input
+                  ref={templateInputRef}
+                  type="file"
+                  className="hidden"
+                  accept=".csv,.xlsx,.xls,.ods,.pdf,.txt,.docx,.doc,image/*,.jpg,.jpeg,.png,.webp,.heic"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void uploadQuoteTemplate(file);
+                  }}
+                />
+                {quoteTemplateSource ? (
+                  <div
+                    className={`min-h-36 rounded-lg border px-3 py-3 ${
+                      templateDragOver ? "border-primary" : "border-base-300"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm text-base-content/90">
+                          {quoteTemplateSource}
+                        </p>
+                        <p className="mt-2 text-sm text-base-content/70">
+                          Later quotes follow the formatting in this file.
+                        </p>
+                      </div>
+                      <span className="badge badge-primary">Applied</span>
+                    </div>
+                  </div>
                 ) : (
-                  <div className="min-h-36 rounded-lg border border-base-300 px-3 py-3">
-                    <p className="whitespace-pre-wrap text-sm text-base-content/90">
-                      {quoteTemplate.trim()
-                        ? quoteTemplate
-                        : "No template yet. Click Edit to add the quote example Quinsta should follow."}
+                  <div
+                    className={`min-h-36 rounded-lg border px-3 py-3 ${
+                      templateDragOver ? "border-primary" : "border-base-300"
+                    }`}
+                  >
+                    <p className="text-sm text-base-content/90">
+                      No quote file yet. Upload the quote you use today.
                     </p>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  {editingTemplate ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={savingTemplate}
-                        onClick={() => void submitTemplate()}
-                      >
-                        {savingTemplate ? (
-                          <span className="loading loading-spinner loading-sm" />
-                        ) : (
-                          "Submit"
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={savingTemplate}
-                        onClick={cancelEditTemplate}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={startEditTemplate}
-                    >
-                      Edit
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={uploadingTemplate}
+                    onClick={() => templateInputRef.current?.click()}
+                  >
+                    {uploadingTemplate ? (
+                      <span className="loading loading-spinner loading-sm" />
+                    ) : quoteTemplateSource ? (
+                      "Replace file"
+                    ) : (
+                      "Choose file"
+                    )}
+                  </button>
                 </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    className="input input-bordered w-full"
+                    value={templateDriveUrl}
+                    onChange={(e) => setTemplateDriveUrl(e.target.value)}
+                    placeholder="Paste a Google Doc, PDF, or Drive link"
+                    disabled={uploadingTemplate}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary sm:w-auto"
+                    disabled={uploadingTemplate || !templateDriveUrl.trim()}
+                    onClick={() => void addQuoteTemplateLink()}
+                  >
+                    Add link
+                  </button>
+                </div>
+                {uploadingTemplate ? (
+                  <div className="flex items-center gap-2 text-sm text-base-content/75">
+                    <span className="loading loading-spinner loading-sm text-primary" />
+                    Reading the quote file…
+                  </div>
+                ) : null}
               </div>
 
               <div

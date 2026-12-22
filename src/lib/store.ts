@@ -53,6 +53,10 @@ function defaultStore(): StoreShape {
 function mergeStore(parsed: Partial<StoreShape>): StoreShape {
   const defaults = defaultStore();
   const mergedSettings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+  if (mergedSettings.quoteTemplate.includes("{{quoteName}}")) {
+    mergedSettings.quoteTemplate = "";
+    mergedSettings.quoteTemplateSource = "";
+  }
   if (mergedSettings.siteKey === "qs_demo_landscaping") {
     mergedSettings.siteKey = DEFAULT_SETTINGS.siteKey;
   }

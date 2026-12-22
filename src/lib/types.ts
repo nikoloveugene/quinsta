@@ -15,6 +15,7 @@ export type BusinessSettings = {
   disclaimer: string;
   instructions: string;
   quoteTemplate: string;
+  quoteTemplateSource: string;
   siteKey: string;
   approvalMode: "owner-first" | "instant";
 };

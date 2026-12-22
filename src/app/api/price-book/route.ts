@@ -72,6 +72,7 @@ export async function PUT(request: Request) {
           ...current.settings,
           instructions: DEFAULT_SETTINGS.instructions,
           quoteTemplate: DEFAULT_SETTINGS.quoteTemplate,
+          quoteTemplateSource: DEFAULT_SETTINGS.quoteTemplateSource,
           businessName: body.businessName ?? current.settings.businessName,
           ownerEmail: body.ownerEmail ?? current.settings.ownerEmail,
         },

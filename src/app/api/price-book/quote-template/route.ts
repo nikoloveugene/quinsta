@@ -1,0 +1,103 @@
+import { NextResponse } from "next/server";
+import { fetchGoogleSource } from "@/lib/google-drive";
+import { extractUploadText } from "@/lib/extract-upload-text";
+import { analyzeQuoteFormat } from "@/lib/quote-format";
+import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { updateStore } from "@/lib/store";
+import { withTimeout } from "@/lib/with-timeout";
+
+export const runtime = "nodejs";
+
+const MAX_BYTES = 12 * 1024 * 1024;
+
+async function saveTemplate(opts: {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+}) {
+  const extracted = await withTimeout(
+    extractUploadText(opts),
+    20000,
+    `${opts.fileName} took too long to read.`,
+  );
+  if (!extracted.text.trim()) {
+    throw new Error(
+      extracted.warnings[0] ||
+        "Could not read that quote file. Try a PDF, Word, or Google Doc.",
+    );
+  }
+
+  const profile = analyzeQuoteFormat(extracted.text, opts.fileName);
+  const store = await updateStore((current) => ({
+    ...current,
+    settings: {
+      ...current.settings,
+      quoteTemplate: JSON.stringify(profile),
+      quoteTemplateSource: opts.fileName,
+    },
+  }));
+
+  return {
+    settings: store.settings,
+    warnings: extracted.warnings,
+    source: store.settings.quoteTemplateSource,
+  };
+}
+
+export async function POST(request: Request) {
+  const blocked = refuseCrossSiteWrite(request);
+  if (blocked) return blocked;
+
+  try {
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const body = (await request.json()) as { url?: string };
+      const url = body.url?.trim() ?? "";
+      if (!url) {
+        return NextResponse.json(
+          { error: "Paste a Google Doc, PDF, or Drive link." },
+          { status: 400 },
+        );
+      }
+      const fetched = await fetchGoogleSource(url);
+      const result = await saveTemplate({
+        buffer: fetched.buffer,
+        fileName: fetched.fileName,
+        mimeType: fetched.mimeType,
+      });
+      return NextResponse.json(result);
+    }
+
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!file || !(file instanceof File) || file.size === 0) {
+      return NextResponse.json(
+        { error: "Choose the quote file you use today." },
+        { status: 400 },
+      );
+    }
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json(
+        { error: `${file.name} is too large (max 12 MB).` },
+        { status: 400 },
+      );
+    }
+
+    const result = await saveTemplate({
+      buffer: Buffer.from(await file.arrayBuffer()),
+      fileName: file.name || "quote",
+      mimeType: file.type || "application/octet-stream",
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not read that quote file.",
+      },
+      { status: 422 },
+    );
+  }
+}
