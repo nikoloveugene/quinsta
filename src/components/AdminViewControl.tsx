@@ -55,47 +55,52 @@ export function AdminViewControl({
     }
   }
 
+  const btnSize = size === "md" ? "btn-md" : "btn-sm";
+  const tone = active ? "btn-primary" : "btn-ghost";
+
   return (
     <div
       ref={rootRef}
-      className={`relative flex flex-col items-center ${fullWidth ? "w-full" : ""}`}
+      className={`relative ${fullWidth ? "w-full sm:w-auto" : ""}`}
     >
-      <Link
-        href="/admin"
-        className={`btn gap-2 ${size === "md" ? "btn-md" : "btn-sm"} ${
-          active ? "btn-primary" : "btn-ghost"
-        } ${fullWidth ? "w-full sm:w-auto" : ""} ${size === "sm" ? "pl-1.5" : ""}`}
-        aria-current={active ? "page" : undefined}
-      >
-        <PersonaAvatar persona="admin" active={active} size={size} />
-        Admin view
-      </Link>
-      <button
-        type="button"
-        className="btn btn-ghost btn-xs mt-0.5 h-6 min-h-6 px-2"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label="Admin view options"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-          className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`}
-          aria-hidden="true"
+      <div className={`join ${fullWidth ? "flex w-full sm:inline-flex sm:w-auto" : ""}`}>
+        <Link
+          href="/admin"
+          className={`btn join-item gap-2 ${btnSize} ${tone} ${
+            fullWidth ? "flex-1 sm:flex-none" : ""
+          } ${size === "sm" ? "pl-1.5" : ""}`}
+          aria-current={active ? "page" : undefined}
         >
-          <path
-            fillRule="evenodd"
-            d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z"
-            clipRule="evenodd"
-          />
-        </svg>
-      </button>
+          <PersonaAvatar persona="admin" active={active} size={size} />
+          Admin view
+        </Link>
+        <button
+          type="button"
+          className={`btn join-item px-2 ${btnSize} ${tone}`}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label="Admin view options"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          >
+            <path
+              fillRule="evenodd"
+              d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z"
+              clipRule="evenodd"
+            />
+          </svg>
+        </button>
+      </div>
       {open ? (
         <div
           role="menu"
-          className="absolute top-full z-50 mt-1 w-40 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+          className="absolute left-0 top-full z-50 mt-1 w-40 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
         >
           <button
             type="button"

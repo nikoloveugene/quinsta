@@ -4,7 +4,7 @@ import { PersonaAvatar, type PersonaKind } from "@/components/PersonaAvatar";
 
 export function PersonaSwitch({ current }: { current: PersonaKind }) {
   return (
-    <div className="flex items-start gap-1" role="group" aria-label="View">
+    <div className="flex items-center gap-1" role="group" aria-label="View">
       <AdminViewControl active={current === "admin"} />
       <Link
         href="/quote"

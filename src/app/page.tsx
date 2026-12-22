@@ -21,7 +21,7 @@ export default function HomePage() {
           page and get an estimate by email right away. You get a copy so you
           can check the result.
         </p>
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <AdminViewControl active size="md" fullWidth />
           <Link
             href="/quote"
