@@ -8,6 +8,7 @@ import { sendQuoteEmails, sendUnpricedFollowUp } from "@/lib/email";
 import { buildPdfFileName, buildQuoteName } from "@/lib/quote-name";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { quoteRules } from "@/lib/quote-rules";
 import { readStore, updateStore } from "@/lib/store";
 import type { ConversationMessage, Quote } from "@/lib/types";
@@ -23,6 +24,25 @@ export async function POST(request: Request) {
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
+  try {
+    return await handleConversation(request);
+  } catch (err) {
+    if (isModelQuotaError(err)) {
+      return NextResponse.json({ error: err.message }, { status: 429 });
+    }
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not continue the conversation.",
+      },
+      { status: 500 },
+    );
+  }
+}
+
+async function handleConversation(request: Request) {
   const body = (await request.json()) as {
     siteKey?: string;
     messages?: ConversationMessage[];

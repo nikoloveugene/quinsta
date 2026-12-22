@@ -10,6 +10,7 @@ import {
   ensureSources,
   manualsFromSavedItems,
 } from "@/lib/price-book-rebuild";
+import { modelKeyAvailable } from "@/lib/model-provider";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
 
@@ -40,9 +41,7 @@ export async function GET() {
     source: store.priceBookSource,
     sources: store.priceBookSources,
     settings: store.settings,
-    modelAvailable: Boolean(
-      process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY,
-    ),
+    modelAvailable: modelKeyAvailable(),
   });
 }
 

@@ -8,11 +8,13 @@ export const dynamic = "force-dynamic";
 export default async function AdminHomePage() {
   const store = await readStore();
   const sent = store.quotes.filter((q) => q.status === "sent").length;
-  const llm = process.env.OPENAI_API_KEY
-    ? "OpenAI"
-    : process.env.ANTHROPIC_API_KEY
-      ? "Anthropic"
-      : "Mock (no API key)";
+  const llm = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
+    ? "Gemini"
+    : process.env.OPENAI_API_KEY
+      ? "OpenAI"
+      : process.env.ANTHROPIC_API_KEY
+        ? "Anthropic"
+        : "Mock (no API key)";
   const email = process.env.RESEND_API_KEY ? "Resend" : "Mock inbox";
 
   return (

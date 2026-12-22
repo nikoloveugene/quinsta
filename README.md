@@ -17,7 +17,7 @@ The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) s
 - Tailwind CSS + **daisyUI**
 - Durable JSON store via **Vercel Blob** in production (local `data/store.json` for offline/dev)
 - Email: Resend when `RESEND_API_KEY` is set, otherwise mock inbox at `/admin/emails`
-- Quotes: OpenAI or Anthropic when a key is set, otherwise a deterministic mock grounded on the price book
+- Quotes: Gemini when `GEMINI_API_KEY` is set, otherwise OpenAI or Anthropic, otherwise a deterministic mock grounded on the price book
 - Quote example file: with a model key, the extracted quote text is sent to the model and later quotes follow that stored layout. Without a key, the file is kept and the page says AI did not analyze it.
 
 ## Run locally
@@ -46,6 +46,7 @@ App: [http://127.0.0.1:4317](http://127.0.0.1:4317)
 
 ```bash
 RESEND_API_KEY=       # real email; omit for mock inbox
+GEMINI_API_KEY=       # preferred LLM for conversation, price-book analysis, and quote-template analysis
 OPENAI_API_KEY=       # LLM quotes; omit for mock engine
 ANTHROPIC_API_KEY=    # alternative LLM
 NEXT_PUBLIC_APP_URL=http://127.0.0.1:4317

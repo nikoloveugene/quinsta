@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { addDriveLink } from "@/lib/price-book-apply";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
             ? err.message
             : "Could not read that Google link.",
       },
-      { status: 422 },
+      { status: isModelQuotaError(err) ? 429 : 422 },
     );
   }
 }

@@ -3,6 +3,7 @@ import { generateQuote } from "@/lib/quote-engine";
 import { buildPdfFileName, buildQuoteName } from "@/lib/quote-name";
 import { buildQuotePdf } from "@/lib/quote-pdf";
 import { quoteRules } from "@/lib/quote-rules";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { readStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
             ? err.message
             : "Could not generate the example quote.",
       },
-      { status: 500 },
+      { status: isModelQuotaError(err) ? 429 : 500 },
     );
   }
 }

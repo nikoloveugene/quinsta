@@ -13,6 +13,12 @@ import type {
   ConversationMessage,
   PriceItem,
 } from "./types";
+import {
+  generateGeminiText,
+  isModelQuotaError,
+  preferredModelProvider,
+  throwIfModelFailed,
+} from "./model-provider";
 import { quoteRules } from "./quote-rules";
 
 export const OPENING_MESSAGE =
@@ -207,7 +213,7 @@ async function decideWithModel(
   messages: ConversationMessage[],
   priceBook: PriceItem[],
   instructions: string,
-  provider: "openai" | "anthropic",
+  provider: "gemini" | "openai" | "anthropic",
 ): Promise<ConversationDecision | null> {
   const jobDescription = customerText(messages);
   const catalog = priceBook.map((item) => ({
@@ -236,7 +242,12 @@ async function decideWithModel(
   };
 
   let raw = "";
-  if (provider === "openai") {
+  if (provider === "gemini") {
+    raw = await generateGeminiText({
+      prompt: `${system}\n${JSON.stringify(payload)}`,
+      json: true,
+    });
+  } else if (provider === "openai") {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return null;
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -254,7 +265,7 @@ async function decideWithModel(
         ],
       }),
     });
-    if (!response.ok) return null;
+    await throwIfModelFailed(response, "OpenAI");
     const data = (await response.json()) as {
       choices: { message: { content: string } }[];
     };
@@ -280,7 +291,7 @@ async function decideWithModel(
         ],
       }),
     });
-    if (!response.ok) return null;
+    await throwIfModelFailed(response, "Anthropic");
     const data = (await response.json()) as {
       content: { type: string; text: string }[];
     };
@@ -331,31 +342,25 @@ export async function decideConversationTurn(
   priceBook: PriceItem[],
   settings: BusinessSettings,
 ): Promise<ConversationDecision> {
-  if (process.env.OPENAI_API_KEY) {
-    try {
-      const modeled = await decideWithModel(
-        messages,
-        priceBook,
-        quoteRules(settings),
-        "openai",
-      );
-      if (modeled) return modeled;
-    } catch {
-      // fall through to mock
-    }
+  const preferred = preferredModelProvider();
+  const providers: Array<"gemini" | "openai" | "anthropic"> = [];
+  if (preferred) providers.push(preferred);
+  if (preferred !== "openai" && process.env.OPENAI_API_KEY) providers.push("openai");
+  if (preferred !== "anthropic" && process.env.ANTHROPIC_API_KEY) {
+    providers.push("anthropic");
   }
 
-  if (process.env.ANTHROPIC_API_KEY) {
+  for (const provider of providers) {
     try {
       const modeled = await decideWithModel(
         messages,
         priceBook,
         quoteRules(settings),
-        "anthropic",
+        provider,
       );
       if (modeled) return modeled;
-    } catch {
-      // fall through to mock
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
     }
   }
 

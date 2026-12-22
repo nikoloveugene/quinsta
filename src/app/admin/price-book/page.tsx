@@ -417,6 +417,16 @@ export default function PriceBookPage() {
         settings?: BusinessSettings;
       };
       if (!response.ok) {
+        if (data.source || data.settings?.quoteTemplateSource) {
+          setQuoteTemplateSource(
+            data.source || data.settings?.quoteTemplateSource || file.name,
+          );
+          const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
+          setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
+          setQuoteTemplateLimit(
+            data.limit || templateStatus.limit || data.error || "",
+          );
+        }
         throw new Error(data.error || "Could not read that quote file.");
       }
       setQuoteTemplateSource(
@@ -467,6 +477,16 @@ export default function PriceBookPage() {
         settings?: BusinessSettings;
       };
       if (!response.ok) {
+        if (data.source || data.settings?.quoteTemplateSource) {
+          setQuoteTemplateSource(
+            data.source || data.settings?.quoteTemplateSource || url,
+          );
+          const templateStatus = quoteTemplateStatus(data.settings?.quoteTemplate);
+          setQuoteTemplateAnalyzed(Boolean(data.analyzed) || templateStatus.analyzed);
+          setQuoteTemplateLimit(
+            data.limit || templateStatus.limit || data.error || "",
+          );
+        }
         throw new Error(data.error || "Could not read that quote link.");
       }
       setQuoteTemplateSource(

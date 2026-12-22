@@ -1,3 +1,9 @@
+import {
+  generateGeminiText,
+  isModelQuotaError,
+  preferredModelProvider,
+  throwIfModelFailed,
+} from "./model-provider";
 import type { PriceItem, Quote, QuoteLineItem } from "./types";
 
 export type QuoteRequestInput = {
@@ -434,6 +440,16 @@ export async function generateQuote(
 ): Promise<GroundedQuote | null> {
   const openaiKey = process.env.OPENAI_API_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const preferred = preferredModelProvider();
+
+  if (preferred === "gemini") {
+    try {
+      const drafted = await generateWithGemini(input, priceBook, instructions);
+      if (drafted) return drafted;
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
+    }
+  }
 
   if (openaiKey) {
     try {
@@ -444,8 +460,8 @@ export async function generateQuote(
         openaiKey,
       );
       if (drafted) return drafted;
-    } catch {
-      // fall through
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
     }
   }
 
@@ -458,8 +474,8 @@ export async function generateQuote(
         anthropicKey,
       );
       if (drafted) return drafted;
-    } catch {
-      // fall through
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
     }
   }
 
@@ -501,6 +517,25 @@ function parseModelQuote(
   });
 }
 
+async function generateWithGemini(
+  input: QuoteRequestInput,
+  priceBook: PriceItem[],
+  instructions: string,
+): Promise<GroundedQuote | null> {
+  const raw = await generateGeminiText({
+    json: true,
+    prompt: `Create a service estimate JSON only. Use only these SKUs and their listed prices. If the job is not on the price book or a needed quantity is missing, return {"cannotPrice":true}. Never invent a price. Instructions: ${instructions}\nPrice book: ${JSON.stringify(catalogForModel(priceBook))}\nJob: ${JSON.stringify(input)}\nReturn JSON with cannotPrice, lineItems, assumptions, exclusions.`,
+  });
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(jsonMatch?.[0] ?? "{}") as {
+    lineItems?: Array<Partial<QuoteLineItem>>;
+    assumptions?: string[];
+    exclusions?: string[];
+    cannotPrice?: boolean;
+  };
+  return parseModelQuote(parsed, input, priceBook, "gemini");
+}
+
 async function generateWithOpenAI(
   input: QuoteRequestInput,
   priceBook: PriceItem[],
@@ -534,9 +569,7 @@ async function generateWithOpenAI(
     }),
   });
 
-  if (!response.ok) {
-    throw new Error(`OpenAI error ${response.status}`);
-  }
+  await throwIfModelFailed(response, "OpenAI");
 
   const data = (await response.json()) as {
     choices: { message: { content: string } }[];
@@ -576,9 +609,7 @@ async function generateWithAnthropic(
     }),
   });
 
-  if (!response.ok) {
-    throw new Error(`Anthropic error ${response.status}`);
-  }
+  await throwIfModelFailed(response, "Anthropic");
 
   const data = (await response.json()) as {
     content: { type: string; text: string }[];

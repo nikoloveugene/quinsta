@@ -4,7 +4,9 @@ import { extractUploadText } from "@/lib/extract-upload-text";
 import {
   analyzeQuoteFormatWithModel,
   unanalyzedQuoteFormat,
+  type QuoteFormatProfile,
 } from "@/lib/quote-format";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 import { withTimeout } from "@/lib/with-timeout";
@@ -30,7 +32,7 @@ async function saveTemplate(opts: {
     );
   }
 
-  let profile;
+  let profile: QuoteFormatProfile;
   try {
     profile = await withTimeout(
       analyzeQuoteFormatWithModel(extracted.text, opts.fileName),
@@ -38,6 +40,25 @@ async function saveTemplate(opts: {
       "Quote format analysis took too long.",
     );
   } catch (err) {
+    if (isModelQuotaError(err)) {
+      profile = unanalyzedQuoteFormat(extracted.text, opts.fileName, err.message);
+      const store = await updateStore((current) => ({
+        ...current,
+        settings: {
+          ...current.settings,
+          quoteTemplate: JSON.stringify(profile),
+          quoteTemplateSource: opts.fileName,
+        },
+      }));
+      throw Object.assign(err, {
+        saved: {
+          settings: store.settings,
+          source: store.settings.quoteTemplateSource,
+          analyzed: false,
+          limit: err.message,
+        },
+      });
+    }
     profile = unanalyzedQuoteFormat(
       extracted.text,
       opts.fileName,
@@ -113,6 +134,16 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result);
   } catch (err) {
+    if (isModelQuotaError(err)) {
+      const saved = (err as { saved?: Record<string, unknown> }).saved;
+      return NextResponse.json(
+        {
+          error: err.message,
+          ...(saved ?? {}),
+        },
+        { status: 429 },
+      );
+    }
     return NextResponse.json(
       {
         error:

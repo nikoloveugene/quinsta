@@ -146,16 +146,11 @@ export function QuoteConversation({
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        fill="currentColor"
         className="h-4 w-4"
         aria-hidden="true"
       >
-        <path d="M22 2 11 13" />
-        <path d="M22 2 15 22l-4-9-9-4z" />
+        <path d="M3.4 20.6 21 12 3.4 3.4l.1 6.7L15.2 12 3.5 13.9z" />
       </svg>
     );
   }
@@ -246,7 +241,7 @@ export function QuoteConversation({
         <form className="border-t border-base-300 pt-3" onSubmit={onSend}>
           <div className="relative">
             <textarea
-              className="textarea textarea-bordered min-h-24 w-full resize-y pb-10 pr-12"
+              className="textarea textarea-bordered min-h-28 w-full resize-y px-3 pb-14 pt-3 pr-14"
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Describe the job, or answer the question above."
@@ -255,14 +250,14 @@ export function QuoteConversation({
             />
             <button
               type="button"
-              className="btn btn-ghost btn-xs absolute bottom-2 left-2 text-base-content/70"
+              className="btn btn-ghost btn-xs absolute bottom-3 left-3 text-base-content/70"
               onClick={pasteJobExample}
             >
               Paste example
             </button>
             <button
               type="submit"
-              className="btn btn-ghost btn-xs btn-square absolute bottom-2 right-2 text-base-content/70"
+              className="btn btn-primary btn-sm btn-square absolute bottom-3 right-3"
               disabled={loading || !draft.trim()}
               aria-label="Send"
             >

@@ -1,4 +1,10 @@
 import * as XLSX from "xlsx";
+import {
+  geminiApiKey,
+  generateGeminiText,
+  isModelQuotaError,
+  throwIfModelFailed,
+} from "./model-provider";
 import { withTimeout } from "./with-timeout";
 
 const IMAGE_TYPES = new Set([
@@ -96,9 +102,7 @@ async function visionExtract(
       ],
     }),
   });
-  if (!response.ok) {
-    throw new Error(`Vision API ${response.status}`);
-  }
+  await throwIfModelFailed(response, "Vision");
   const data = (await response.json()) as {
     choices: { message: { content: string } }[];
   };
@@ -111,21 +115,41 @@ async function imageToText(
   fileName: string,
 ): Promise<{ text: string; method: string; warnings: string[] }> {
   const warnings: string[] = [];
+  const geminiKey = geminiApiKey();
   const openaiKey = process.env.OPENAI_API_KEY;
 
-  if (openaiKey) {
+  if (geminiKey) {
+    try {
+      const text = await generateGeminiText({
+        prompt:
+          "Extract price list lines from this photo (printed or handwritten). Return plain CSV with header sku,name,category,unit,price,keywords,notes. Invent simple SKUs if missing. Only include items with a price. No markdown.",
+        image: {
+          mimeType: mimeType || "image/jpeg",
+          base64: buffer.toString("base64"),
+        },
+      });
+      if (text.trim()) {
+        return { text, method: "gemini-vision", warnings };
+      }
+      warnings.push("Gemini vision returned no readable prices; tried OCR next.");
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
+      warnings.push("Gemini vision failed; tried OCR next.");
+    }
+  } else if (openaiKey) {
     try {
       const text = await visionExtract(buffer, mimeType || "image/jpeg", openaiKey);
       if (text.trim()) {
         return { text, method: "openai-vision", warnings };
       }
       warnings.push("Vision returned no readable prices; tried OCR next.");
-    } catch {
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
       warnings.push("Vision failed; tried OCR next.");
     }
   } else {
     warnings.push(
-      "No OPENAI_API_KEY — using on-device OCR. Handwriting quality may be limited.",
+      "No GEMINI_API_KEY — using on-device OCR. Handwriting quality may be limited.",
     );
   }
 
@@ -146,12 +170,12 @@ async function imageToText(
     await worker.terminate().catch(() => undefined);
     return {
       text: text ?? "",
-      method: openaiKey ? "tesseract-fallback" : "tesseract",
+      method: geminiKey || openaiKey ? "tesseract-fallback" : "tesseract",
       warnings,
     };
   } catch {
     warnings.push(
-      `Could not read ${fileName}. Upload CSV/Excel, or set OPENAI_API_KEY for photo OCR.`,
+      `Could not read ${fileName}. Upload CSV/Excel, or set GEMINI_API_KEY for photo OCR.`,
     );
     return { text: "", method: "failed", warnings };
   }

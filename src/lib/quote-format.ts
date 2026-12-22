@@ -1,3 +1,10 @@
+import {
+  geminiApiKey,
+  generateGeminiText,
+  isModelQuotaError,
+  modelKeyAvailable as providerKeyAvailable,
+  throwIfModelFailed,
+} from "./model-provider";
 import type { BusinessSettings, Quote, QuoteLineItem } from "./types";
 
 export type QuoteLayoutBlock =
@@ -29,7 +36,7 @@ function money(n: number): string {
 }
 
 export function modelKeyAvailable(): boolean {
-  return Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
+  return providerKeyAvailable();
 }
 
 export function unanalyzedQuoteFormat(
@@ -97,11 +104,19 @@ async function analyzeWithOpenAI(
       ],
     }),
   });
-  if (!response.ok) throw new Error(`OpenAI error ${response.status}`);
+  await throwIfModelFailed(response, "OpenAI");
   const data = (await response.json()) as {
     choices: { message: { content: string } }[];
   };
   return parseModelLayout(data.choices[0]?.message?.content ?? "");
+}
+
+async function analyzeWithGemini(text: string): Promise<QuoteLayoutBlock[] | null> {
+  const raw = await generateGeminiText({
+    json: true,
+    prompt: `Extract the formatting of this shop quote. Return JSON only: {"blocks":[...]}. Keep the sample's wording, order, labels, and line-item pattern. Replace customer-specific names, job text, priced lines, and the total with slots. Use blocks of type static, customerName, job, quoteName, lineItems, total, assumptions, exclusions. A static block keeps reusable original text. A lineItems block has linePattern using {name} {sku} {quantity} {unit} {unitPrice} {lineTotal} and must match one priced line from the sample. A total block has the sample's total label. Do not invent a new layout.\n\n${text}`,
+  });
+  return parseModelLayout(raw);
 }
 
 async function analyzeWithAnthropic(
@@ -126,7 +141,7 @@ async function analyzeWithAnthropic(
       ],
     }),
   });
-  if (!response.ok) throw new Error(`Anthropic error ${response.status}`);
+  await throwIfModelFailed(response, "Anthropic");
   const data = (await response.json()) as {
     content: { type: string; text: string }[];
   };
@@ -140,12 +155,32 @@ export async function analyzeQuoteFormatWithModel(
 ): Promise<QuoteFormatProfile> {
   const openaiKey = process.env.OPENAI_API_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const geminiKey = geminiApiKey();
 
-  if (!openaiKey && !anthropicKey) {
+  if (!geminiKey && !openaiKey && !anthropicKey) {
     return unanalyzedQuoteFormat(text, sourceName);
   }
 
   const errors: string[] = [];
+  if (geminiKey) {
+    try {
+      const blocks = await analyzeWithGemini(text);
+      if (blocks) {
+        return {
+          analyzed: true,
+          sourceName,
+          sampleText: text.trim(),
+          blocks,
+        };
+      }
+      errors.push("Gemini did not return a usable quote format.");
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
+      errors.push(
+        err instanceof Error ? err.message : "Gemini analysis failed.",
+      );
+    }
+  }
   if (openaiKey) {
     try {
       const blocks = await analyzeWithOpenAI(text, openaiKey);
@@ -159,6 +194,7 @@ export async function analyzeQuoteFormatWithModel(
       }
       errors.push("OpenAI did not return a usable quote format.");
     } catch (err) {
+      if (isModelQuotaError(err)) throw err;
       errors.push(
         err instanceof Error ? err.message : "OpenAI analysis failed.",
       );
@@ -177,6 +213,7 @@ export async function analyzeQuoteFormatWithModel(
       }
       errors.push("Anthropic did not return a usable quote format.");
     } catch (err) {
+      if (isModelQuotaError(err)) throw err;
       errors.push(
         err instanceof Error ? err.message : "Anthropic analysis failed.",
       );

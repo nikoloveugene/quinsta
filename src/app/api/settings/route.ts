@@ -6,11 +6,13 @@ export async function GET() {
   const store = await readStore();
   return NextResponse.json({
     settings: store.settings,
-    llm: process.env.OPENAI_API_KEY
-      ? "openai"
-      : process.env.ANTHROPIC_API_KEY
-        ? "anthropic"
-        : "mock",
+    llm: process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
+      ? "gemini"
+      : process.env.OPENAI_API_KEY
+        ? "openai"
+        : process.env.ANTHROPIC_API_KEY
+          ? "anthropic"
+          : "mock",
     email: process.env.RESEND_API_KEY ? "resend" : "mock",
   });
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
         error:
           err instanceof Error ? err.message : "Upload failed. Try another file.",
       },
-      { status: 500 },
+      { status: isModelQuotaError(err) ? 429 : 500 },
     );
   }
 }

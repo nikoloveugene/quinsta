@@ -63,7 +63,7 @@ export type Quote = {
   total: number;
   assumptions: string[];
   exclusions: string[];
-  generationMode: "mock" | "openai" | "anthropic";
+  generationMode: "mock" | "openai" | "anthropic" | "gemini";
   ownerNote?: string;
   conversation?: ConversationMessage[];
   quoteName?: string;

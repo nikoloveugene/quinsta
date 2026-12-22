@@ -1,0 +1,169 @@
+export type ModelProvider = "gemini" | "openai" | "anthropic";
+
+export class ModelQuotaError extends Error {
+  retryAt: Date | null;
+
+  constructor(message: string, retryAt: Date | null) {
+    super(message);
+    this.name = "ModelQuotaError";
+    this.retryAt = retryAt;
+  }
+}
+
+export function geminiApiKey(): string | undefined {
+  return (
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    undefined
+  );
+}
+
+export function preferredModelProvider(): ModelProvider | null {
+  if (geminiApiKey()) return "gemini";
+  if (process.env.OPENAI_API_KEY) return "openai";
+  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
+  return null;
+}
+
+export function modelKeyAvailable(): boolean {
+  return preferredModelProvider() !== null;
+}
+
+export function isModelQuotaError(error: unknown): error is ModelQuotaError {
+  return error instanceof ModelQuotaError;
+}
+
+function parseRetryDelay(value: string | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const seconds = trimmed.match(/^(\d+(?:\.\d+)?)s$/i);
+  if (seconds) return Number(seconds[1]) * 1000;
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    return numeric > 1_000_000 ? numeric : numeric * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  return null;
+}
+
+function retryAtFromUnknown(payload: unknown, headers: Headers): Date | null {
+  const retryAfter = headers.get("retry-after");
+  const headerDelay = parseRetryDelay(retryAfter ?? undefined);
+  if (headerDelay != null) return new Date(Date.now() + headerDelay);
+
+  const text = JSON.stringify(payload ?? {});
+  const delayMatch =
+    text.match(/"retryDelay"\s*:\s*"([^"]+)"/i) ||
+    text.match(/retry(?:Delay| in)?[:\s]+(\d+(?:\.\d+)?)\s*s/i);
+  if (delayMatch) {
+    const delay = parseRetryDelay(
+      delayMatch[1].endsWith("s") ? delayMatch[1] : `${delayMatch[1]}s`,
+    );
+    if (delay != null) return new Date(Date.now() + delay);
+  }
+
+  const stampMatch =
+    text.match(/"quotaResetTimeStamp"\s*:\s*"([^"]+)"/i) ||
+    text.match(/"retryAt"\s*:\s*"([^"]+)"/i);
+  if (stampMatch) {
+    const stamp = Date.parse(stampMatch[1]);
+    if (!Number.isNaN(stamp)) return new Date(stamp);
+  }
+
+  return null;
+}
+
+function formatRetryWhen(retryAt: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(retryAt);
+}
+
+export function quotaMessage(retryAt: Date | null): string {
+  if (retryAt) {
+    return `The AI token quota has been reached. Try again after ${formatRetryWhen(retryAt)}.`;
+  }
+  return "The AI token quota has been reached. Wait until the quota resets, then try again.";
+}
+
+function looksLikeQuota(status: number, payload: unknown): boolean {
+  if (status === 429) return true;
+  const text = JSON.stringify(payload ?? {}).toLowerCase();
+  return (
+    text.includes("resource_exhausted") ||
+    text.includes("quota") ||
+    text.includes("rate limit") ||
+    text.includes("rate_limit") ||
+    text.includes("too many requests")
+  );
+}
+
+export async function throwIfModelFailed(
+  response: Response,
+  provider: string,
+): Promise<void> {
+  if (response.ok) return;
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (looksLikeQuota(response.status, payload)) {
+    const retryAt = retryAtFromUnknown(payload, response.headers);
+    throw new ModelQuotaError(quotaMessage(retryAt), retryAt);
+  }
+  throw new Error(`${provider} error ${response.status}`);
+}
+
+export async function generateGeminiText(opts: {
+  prompt: string;
+  json?: boolean;
+  image?: { mimeType: string; base64: string };
+}): Promise<string> {
+  const apiKey = geminiApiKey();
+  if (!apiKey) throw new Error("Gemini key is not set.");
+
+  const model = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+  const parts: Array<Record<string, unknown>> = [{ text: opts.prompt }];
+  if (opts.image) {
+    parts.push({
+      inlineData: {
+        mimeType: opts.image.mimeType,
+        data: opts.image.base64,
+      },
+    });
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: opts.json
+          ? { responseMimeType: "application/json" }
+          : undefined,
+      }),
+    },
+  );
+  await throwIfModelFailed(response, "Gemini");
+  const data = (await response.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  return (
+    data.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text ?? "")
+      .join("") ?? ""
+  );
+}
