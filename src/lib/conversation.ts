@@ -1,11 +1,11 @@
 import {
   customerDoesNotKnow,
-  extractQuantity,
   generateQuote,
   matchPriceBookItems,
   missingQuantities,
   needsWorkAreaSize,
-  unitNeedsQuantity,
+  parseQuantityAnswer,
+  resolveQuantitiesFromText,
   type GroundedQuote,
 } from "./quote-engine";
 import type {
@@ -65,6 +65,35 @@ function quantityQuestion(item: PriceItem): string {
   return `How many ${pluralUnit(item.unit)} of ${item.name} do you need?`;
 }
 
+function itemForQuestion(
+  question: string,
+  items: PriceItem[],
+): PriceItem | undefined {
+  const lower = question.toLowerCase();
+  return items.find((item) => lower === quantityQuestion(item).toLowerCase());
+}
+
+export function resolveConversationQuantities(
+  messages: ConversationMessage[],
+  items: PriceItem[],
+): Record<string, number> {
+  const quantities = resolveQuantitiesFromText(items, customerText(messages));
+  let pending: PriceItem | undefined;
+
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      pending = itemForQuestion(message.content, items);
+      continue;
+    }
+    if (!pending) continue;
+    const answered = parseQuantityAnswer(message.content, pending.unit);
+    if (answered) quantities[pending.sku] = answered;
+    pending = undefined;
+  }
+
+  return quantities;
+}
+
 function decideWithMock(
   messages: ConversationMessage[],
   priceBook: PriceItem[],
@@ -102,24 +131,34 @@ function decideWithMock(
     };
   }
 
-  const missing = missingQuantities(matched, jobDescription);
+  const quantities = resolveConversationQuantities(messages, matched);
+  const missing = missingQuantities(matched, jobDescription, quantities);
   if (missing.length > 0) {
     const item = missing[0];
-    if (
-      customerDoesNotKnow(lastCustomer) &&
-      askedAlready(messages, `how many ${item.unit.toLowerCase()}`)
-    ) {
+    const question = quantityQuestion(item);
+    const alreadyAsked = askedAlready(messages, question);
+    if (alreadyAsked && customerDoesNotKnow(lastCustomer)) {
       return {
         status: "cannot_price",
         reply: `The price list charges ${item.name} by the ${item.unit}. Without that amount I cannot write a number. Leave your name and email if you want the shop to follow up.`,
         jobDescription,
       };
     }
-    return {
-      status: "ask",
-      reply: quantityQuestion(item),
-      jobDescription,
-    };
+    if (alreadyAsked && parseQuantityAnswer(lastCustomer, item.unit)) {
+      quantities[item.sku] = parseQuantityAnswer(lastCustomer, item.unit) as number;
+    } else if (alreadyAsked) {
+      return {
+        status: "cannot_price",
+        reply: `I still do not have a ${item.unit} amount for ${item.name}, so I cannot write a number. Leave your name and email if you want the shop to follow up.`,
+        jobDescription,
+      };
+    } else {
+      return {
+        status: "ask",
+        reply: question,
+        jobDescription,
+      };
+    }
   }
 
   if (
@@ -142,17 +181,18 @@ function decideWithMock(
     // Continue with the listed package price. Do not invent a different number.
   }
 
-  for (const item of matched) {
-    if (
-      unitNeedsQuantity(item.unit) &&
-      extractQuantity(item.unit, jobDescription) == null
-    ) {
-      return {
-        status: "ask",
-        reply: quantityQuestion(item),
-        jobDescription,
-      };
-    }
+  const stillMissing = missingQuantities(
+    matched,
+    jobDescription,
+    resolveConversationQuantities(messages, matched),
+  );
+  if (stillMissing.length > 0) {
+    return {
+      status: "cannot_price",
+      reply:
+        "I still do not have every amount needed to price this from the price list, so I cannot write a number. Leave your name and email if you want the shop to follow up.",
+      jobDescription,
+    };
   }
 
   return {
@@ -332,6 +372,13 @@ export async function writeQuoteFromConversation(
   },
   priceBook: PriceItem[],
   instructions: string,
+  messages: ConversationMessage[] = [],
 ): Promise<GroundedQuote | null> {
-  return generateQuote(input, priceBook, instructions);
+  const matched = matchPriceBookItems(input.jobDescription, priceBook);
+  const resolvedQuantities = resolveConversationQuantities(messages, matched);
+  return generateQuote(
+    { ...input, resolvedQuantities },
+    priceBook,
+    instructions,
+  );
 }

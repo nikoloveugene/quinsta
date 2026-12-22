@@ -5,6 +5,7 @@ export type QuoteRequestInput = {
   customerEmail: string;
   customerPhone: string;
   jobDescription: string;
+  resolvedQuantities?: Record<string, number>;
 };
 
 export type GroundedQuote = Omit<Quote, "id" | "createdAt" | "status">;
@@ -108,6 +109,54 @@ function parseNumberToken(raw: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+export function parseQuantityAnswer(text: string, unit: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const withUnit = extractQuantity(unit, trimmed);
+  if (withUnit) return withUnit;
+
+  const bare = trimmed.match(
+    /^(?:about|around|approx(?:imately)?\s*)?(\d+(?:\.\d+)?)$/i,
+  );
+  if (bare?.[1]) return parseNumberToken(bare[1]);
+
+  return parseNumberToken(trimmed);
+}
+
+function textClauses(text: string): string[] {
+  return text
+    .split(/[\n.;]+|,|\band\b/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function itemMentioned(item: PriceItem, text: string): boolean {
+  const lower = text.toLowerCase();
+  if (item.keywords.some((keyword) => lower.includes(keyword))) return true;
+  return tokenize(item.name).some((token) => tokenize(text).includes(token));
+}
+
+export function extractQuantityForItem(
+  item: PriceItem,
+  text: string,
+  itemsSharingUnit: PriceItem[],
+): number | null {
+  if (!unitNeedsQuantity(item.unit)) return 1;
+
+  for (const clause of textClauses(text)) {
+    if (!itemMentioned(item, clause)) continue;
+    const quantity = extractQuantity(item.unit, clause);
+    if (quantity) return quantity;
+  }
+
+  if (itemsSharingUnit.length === 1) {
+    return extractQuantity(item.unit, text);
+  }
+
+  return null;
+}
+
 export function extractQuantity(unit: string, text: string): number | null {
   const lower = text.toLowerCase();
   for (const pattern of unitPatterns(unit)) {
@@ -158,7 +207,7 @@ export function matchPriceBookItems(
 
   const wantsMow =
     /\b(mow|mowing|cut the grass|weekly|biweekly|lawn care)\b/.test(text);
-  const wantsFertilizer = /\b(fertiliz|feed the lawn)\b/.test(text);
+  const wantsFertilizer = /\b(fertiliz\w*|feed the lawn)\b/.test(text);
 
   const ranked = priceBook
     .map((item) => {
@@ -201,14 +250,56 @@ export function matchPriceBookItems(
   return selected;
 }
 
+export function itemsSharingUnit(
+  items: PriceItem[],
+  unit: string,
+): PriceItem[] {
+  const normalized = unit.trim().toLowerCase();
+  return items.filter(
+    (item) =>
+      unitNeedsQuantity(item.unit) &&
+      item.unit.trim().toLowerCase() === normalized,
+  );
+}
+
 export function missingQuantities(
   items: PriceItem[],
   jobDescription: string,
+  resolvedQuantities: Record<string, number> = {},
 ): PriceItem[] {
   return items.filter((item) => {
     if (!unitNeedsQuantity(item.unit)) return false;
-    return extractQuantity(item.unit, jobDescription) == null;
+    if (resolvedQuantities[item.sku]) return false;
+    return (
+      extractQuantityForItem(
+        item,
+        jobDescription,
+        itemsSharingUnit(items, item.unit),
+      ) == null
+    );
   });
+}
+
+export function resolveQuantitiesFromText(
+  items: PriceItem[],
+  jobDescription: string,
+  resolvedQuantities: Record<string, number> = {},
+): Record<string, number> {
+  const next = { ...resolvedQuantities };
+  for (const item of items) {
+    if (next[item.sku]) continue;
+    if (!unitNeedsQuantity(item.unit)) {
+      next[item.sku] = 1;
+      continue;
+    }
+    const quantity = extractQuantityForItem(
+      item,
+      jobDescription,
+      itemsSharingUnit(items, item.unit),
+    );
+    if (quantity) next[item.sku] = quantity;
+  }
+  return next;
 }
 
 export function needsWorkAreaSize(
@@ -293,12 +384,18 @@ export function generateMockQuote(
 ): GroundedQuote | null {
   const selected = matchPriceBookItems(input.jobDescription, priceBook);
   if (selected.length === 0) return null;
-  if (missingQuantities(selected, input.jobDescription).length > 0) return null;
+
+  const quantities = resolveQuantitiesFromText(
+    selected,
+    input.jobDescription,
+    input.resolvedQuantities,
+  );
+  if (missingQuantities(selected, input.jobDescription, quantities).length > 0) {
+    return null;
+  }
 
   const lineItems: QuoteLineItem[] = selected.map((item) => {
-    const quantity = unitNeedsQuantity(item.unit)
-      ? (extractQuantity(item.unit, input.jobDescription) as number)
-      : 1;
+    const quantity = quantities[item.sku] ?? 1;
     return {
       sku: item.sku,
       name: item.name,

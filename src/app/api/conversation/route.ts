@@ -116,6 +116,7 @@ export async function POST(request: Request) {
     },
     store.priceBook,
     store.settings.instructions,
+    messages,
   );
 
   if (!draft) {
