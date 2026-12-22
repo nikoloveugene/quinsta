@@ -189,7 +189,7 @@ export function QuoteConversation({
               className={`chat-bubble text-sm ${
                 message.role === "assistant"
                   ? "bg-base-200 text-base-content"
-                  : "chat-bubble-primary"
+                  : "chat-bubble-customer"
               }`}
             >
               {message.content}

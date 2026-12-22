@@ -2,61 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
+@property --page-gradient-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
+
 :root,
 [data-theme="quinsta"] {
   --page-base: #f4f1ea;
-  --page-shift: linear-gradient(
-    135deg,
-    #f7f4ee 0%,
-    #eef3f4 28%,
-    #f6f0e4 52%,
-    #eef1ea 76%,
-    #f7f4ee 100%
+  --page-gradient: linear-gradient(
+    var(--page-gradient-angle),
+    #f6f1e4 0%,
+    #efe4c4 32%,
+    #f3ead2 58%,
+    #e8d9a8 82%,
+    #f6f1e4 100%
   );
-  --page-glow:
-    radial-gradient(
-      900px 520px at 12% 8%,
-      rgba(245, 197, 24, 0.16),
-      transparent 58%
-    ),
-    radial-gradient(
-      760px 480px at 88% 12%,
-      rgba(92, 132, 148, 0.12),
-      transparent 54%
-    ),
-    radial-gradient(
-      820px 500px at 70% 88%,
-      rgba(196, 140, 72, 0.1),
-      transparent 56%
-    );
+  --customer-bubble: rgba(245, 197, 24, 0.28);
+  --customer-bubble-text: #1c241d;
+  --customer-bubble-border: rgba(184, 140, 16, 0.28);
 }
 
 [data-theme="quinsta-dark"] {
   --page-base: #0c1110;
-  --page-shift: linear-gradient(
-    135deg,
-    #0b1010 0%,
-    #10181a 26%,
-    #14160f 50%,
-    #10141a 74%,
-    #0b1010 100%
+  --page-gradient: linear-gradient(
+    var(--page-gradient-angle),
+    #0c1110 0%,
+    #1a1810 32%,
+    #14160f 58%,
+    #221e12 82%,
+    #0c1110 100%
   );
-  --page-glow:
-    radial-gradient(
-      880px 520px at 10% 6%,
-      rgba(245, 197, 24, 0.13),
-      transparent 58%
-    ),
-    radial-gradient(
-      740px 460px at 90% 10%,
-      rgba(88, 132, 150, 0.14),
-      transparent 54%
-    ),
-    radial-gradient(
-      800px 500px at 68% 90%,
-      rgba(212, 146, 63, 0.1),
-      transparent 56%
-    );
+  --customer-bubble: rgba(245, 197, 24, 0.16);
+  --customer-bubble-text: #e6eee7;
+  --customer-bubble-border: rgba(245, 197, 24, 0.22);
 }
 
 html {
@@ -68,34 +48,27 @@ body {
   min-height: 100vh;
   overflow-x: hidden;
   background-color: var(--page-base);
-  background-image: var(--page-glow), var(--page-shift);
-  background-size: 160% 160%, 160% 160%, 160% 160%, 240% 240%;
+  background-image: var(--page-gradient);
+  background-size: 400% 400%;
   background-repeat: no-repeat;
-  animation: page-gradient-shift 28s ease-in-out infinite;
+  animation: page-gradient-shift 8s ease infinite alternate;
 }
 
 @keyframes page-gradient-shift {
   0% {
-    background-position:
-      0% 0%,
-      100% 0%,
-      70% 100%,
-      0% 50%;
-  }
-  50% {
-    background-position:
-      28% 18%,
-      72% 22%,
-      40% 78%,
-      100% 50%;
+    --page-gradient-angle: 120deg;
+    background-position: 0% 50%;
   }
   100% {
-    background-position:
-      0% 0%,
-      100% 0%,
-      70% 100%,
-      0% 50%;
+    --page-gradient-angle: 240deg;
+    background-position: 100% 50%;
   }
+}
+
+.chat-bubble-customer {
+  background-color: var(--customer-bubble);
+  color: var(--customer-bubble-text);
+  border: 1px solid var(--customer-bubble-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
