@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { money } from "@/lib/format";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { ConversationMessage, Quote } from "@/lib/types";
 
 const OPENING =
@@ -52,7 +53,7 @@ export function QuoteConversation({
     try {
       const response = await fetch("/api/conversation", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           siteKey,
           messages: nextMessages,

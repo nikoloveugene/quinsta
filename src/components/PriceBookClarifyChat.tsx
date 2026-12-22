@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { readApiJson } from "@/lib/read-api-json";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { PriceBookClarificationMessage } from "@/lib/types";
 
 export type PriceBookClarificationState = {
@@ -46,7 +47,7 @@ export function PriceBookClarifyChat({
     try {
       const response = await fetch("/api/price-book/clarify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         credentials: "same-origin",
         body: JSON.stringify({ message }),
       });

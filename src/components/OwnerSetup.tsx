@@ -11,6 +11,7 @@ import { money } from "@/lib/format";
 import type { OwnerSetupState, OwnerSetupStep } from "@/lib/owner-setup";
 import { DEFAULT_SETTINGS } from "@/lib/seed";
 import { readApiJson } from "@/lib/read-api-json";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { PriceItem } from "@/lib/types";
 
 const STEPS: { id: Exclude<OwnerSetupStep, "generate">; title: string }[] = [
@@ -126,7 +127,7 @@ export function OwnerSetup({
   async function postSetup(body: Record<string, string>) {
     const response = await fetch("/api/price-book/setup", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
       credentials: "same-origin",
       body: JSON.stringify(body),
     });
@@ -210,6 +211,7 @@ export function OwnerSetup({
       body.append("file", file);
       const response = await fetch("/api/price-book/quote-template", {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
         credentials: "same-origin",
         body,
       });
@@ -252,6 +254,7 @@ export function OwnerSetup({
       for (const file of files) body.append("file", file);
       const response = await fetch("/api/price-book/upload", {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
         credentials: "same-origin",
         body,
       });

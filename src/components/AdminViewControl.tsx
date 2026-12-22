@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PersonaAvatar } from "@/components/PersonaAvatar";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 
 export function AdminViewControl({
   active = false,
@@ -36,7 +37,7 @@ export function AdminViewControl({
     try {
       const response = await fetch("/api/price-book/setup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ action: "reset" }),
       });
       const data = (await response.json().catch(() => null)) as {

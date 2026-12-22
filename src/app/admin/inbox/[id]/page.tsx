@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AdminNav } from "@/components/AdminNav";
 import { QuoteDocument } from "@/components/QuoteDocument";
 import { formatDate, statusBadge } from "@/lib/format";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { BusinessSettings, Quote } from "@/lib/types";
 
 export default function QuoteDetailPage() {
@@ -43,6 +44,7 @@ export default function QuoteDetailPage() {
     try {
       const response = await fetch(`/api/quotes/${params.id}/approve`, {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Approve failed");
@@ -63,7 +65,7 @@ export default function QuoteDetailPage() {
     try {
       const response = await fetch(`/api/quotes/${params.id}/reject`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ownerNote: "Rejected from admin inbox" }),
       });
       const data = await response.json();

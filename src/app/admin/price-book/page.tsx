@@ -8,6 +8,7 @@ import {
 } from "@/components/PriceBookClarifyChat";
 import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 
 function quoteTemplateStatus(raw: string | undefined): {
   analyzed: boolean;
@@ -152,7 +153,10 @@ export default function PriceBookPage() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void fetch("/api/price-book/sync", { method: "POST" })
+      void fetch("/api/price-book/sync", {
+        method: "POST",
+        headers: sameOriginWriteHeaders(),
+      })
         .then((response) => readJson(response))
         .then((data) => {
           if (data.changed && data.items) {
@@ -187,7 +191,7 @@ export default function PriceBookPage() {
     try {
       const response = await fetch("/api/price-book", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ instructions: instructionsDraft }),
       });
       if (!response.ok) throw new Error("Could not update instructions.");
@@ -208,7 +212,7 @@ export default function PriceBookPage() {
     try {
       const response = await fetch("/api/price-book", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ items: next }),
       });
       const data = await response.json();
@@ -335,6 +339,7 @@ export default function PriceBookPage() {
       for (const file of files) body.append("file", file);
       const response = await fetch("/api/price-book/upload", {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
         body,
         signal: controller.signal,
       });
@@ -375,6 +380,7 @@ export default function PriceBookPage() {
       body.append("file", file);
       const response = await fetch("/api/price-book/quote-template", {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
         body,
         signal: controller.signal,
       });
@@ -435,6 +441,7 @@ export default function PriceBookPage() {
     try {
       const response = await fetch("/api/price-book/example-quote", {
         method: "POST",
+        headers: sameOriginWriteHeaders(),
       });
       if (!response.ok) {
         const data = (await response.json().catch(() => null)) as {

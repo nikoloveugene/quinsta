@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { QuoteDocument } from "@/components/QuoteDocument";
 import type { EmailPane, EmailThread } from "@/lib/email-threads";
 import { formatDate } from "@/lib/format";
+import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 
 function MoreIcon() {
   return (
@@ -75,7 +76,7 @@ function EmailThreadCard({
     try {
       const response = await fetch("/api/emails", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: sameOriginWriteHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           quoteId: thread.quoteId,
           emailIds: thread.emailIds,
