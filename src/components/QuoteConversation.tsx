@@ -30,6 +30,8 @@ export function QuoteConversation({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteName, setQuoteName] = useState<string | null>(null);
+  const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [followUpSent, setFollowUpSent] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -71,6 +73,8 @@ export function QuoteConversation({
         setMessages(nextMessages);
       }
       if (data.quote) setQuote(data.quote);
+      if (data.quoteName) setQuoteName(data.quoteName);
+      if (data.pdfFileName) setPdfFileName(data.pdfFileName);
       if (data.followUpSent) setFollowUpSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -112,7 +116,29 @@ export function QuoteConversation({
     setEmail("");
     setPhone("");
     setQuote(null);
+    setQuoteName(null);
+    setPdfFileName(null);
     setFollowUpSent(false);
+  }
+
+  function PdfIcon() {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-8 w-8 shrink-0 text-primary"
+        aria-hidden="true"
+      >
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+        <path d="M14 3v5h5" />
+        <path d="M8 13h8M8 17h5" />
+      </svg>
+    );
   }
 
   const showContact =
@@ -228,6 +254,22 @@ export function QuoteConversation({
             )}
           </button>
         </form>
+      )}
+
+      {status === "need_contact" && quoteName && !quote && (
+        <div className="flex items-start gap-3 border-t border-base-300 pt-4">
+          <PdfIcon />
+          <div className="min-w-0">
+            <p className="font-medium text-base-content">{quoteName}</p>
+            {pdfFileName ? (
+              <p className="truncate text-xs text-base-content/60">{pdfFileName}</p>
+            ) : null}
+            <p className="mt-1 text-sm text-base-content/70">
+              This PDF cannot be opened on this page. It is sent by email after
+              you enter your contact details.
+            </p>
+          </div>
+        </div>
       )}
 
       {showContact && (

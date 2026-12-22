@@ -197,8 +197,7 @@ function decideWithMock(
 
   return {
     status: "need_contact",
-    reply:
-      "I have enough to price this from the price list. What name and email should I send the estimate to?",
+    reply: "",
     jobDescription,
   };
 }
@@ -318,8 +317,7 @@ async function decideWithModel(
     }
     return {
       status: "need_contact",
-      reply:
-        "I have enough to price this from the price list. What name and email should I send the estimate to?",
+      reply: "",
       jobDescription,
     };
   }

@@ -1,3 +1,4 @@
+import { buildQuotePdf } from "./quote-pdf";
 import { updateStore } from "./store";
 import type { BusinessSettings, EmailRecord, Quote } from "./types";
 
@@ -25,9 +26,11 @@ export function formatQuoteBody(
       ? `Quote sent to ${quote.customerName}`
       : `Your estimate from ${settings.businessName}`;
 
-  return [
-    header,
-    "",
+  const rows = [header, ""];
+  if (quote.quoteName) rows.push(`Quote: ${quote.quoteName}`);
+  if (quote.pdfFileName) rows.push(`Attached: ${quote.pdfFileName}`);
+  if (quote.quoteName || quote.pdfFileName) rows.push("");
+  rows.push(
     `Job: ${quote.jobDescription}`,
     "",
     "Line items:",
@@ -42,7 +45,8 @@ export function formatQuoteBody(
     ...quote.exclusions.map((e) => `- ${e}`),
     "",
     settings.disclaimer,
-  ].join("\n");
+  );
+  return rows.join("\n");
 }
 
 export function buildCustomerEstimateContent(
@@ -84,6 +88,7 @@ async function sendViaResend(opts: {
   subject: string;
   body: string;
   from: string;
+  attachment?: { filename: string; content: Buffer };
 }): Promise<"resend" | "mock"> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return "mock";
@@ -100,6 +105,14 @@ async function sendViaResend(opts: {
         to: [opts.to],
         subject: opts.subject,
         text: opts.body,
+        attachments: opts.attachment
+          ? [
+              {
+                filename: opts.attachment.filename,
+                content: opts.attachment.content.toString("base64"),
+              },
+            ]
+          : undefined,
       }),
     });
     if (!response.ok) return "mock";
@@ -142,14 +155,23 @@ export async function sendQuoteEmails(
 ): Promise<{ customer: EmailRecord; owner: EmailRecord }> {
   const customerContent = buildCustomerEstimateContent(quote, settings);
   const ownerContent = buildOwnerNoticeContent(quote, settings);
+  const pdf =
+    quote.pdfFileName != null
+      ? {
+          filename: quote.pdfFileName,
+          content: buildQuotePdf(quote, settings),
+        }
+      : undefined;
 
   const customerProvider = await sendViaResend({
     ...customerContent,
     from: settings.fromEmail,
+    attachment: pdf,
   });
   const ownerProvider = await sendViaResend({
     ...ownerContent,
     from: settings.fromEmail,
+    attachment: pdf,
   });
 
   const customer = newEmailRecord({
@@ -178,6 +200,12 @@ export async function emailOwnerNotice(
   const provider = await sendViaResend({
     ...content,
     from: settings.fromEmail,
+    attachment: quote.pdfFileName
+      ? {
+          filename: quote.pdfFileName,
+          content: buildQuotePdf(quote, settings),
+        }
+      : undefined,
   });
 
   return recordEmail({
@@ -241,6 +269,12 @@ export async function emailCustomerEstimate(
   const provider = await sendViaResend({
     ...content,
     from: settings.fromEmail,
+    attachment: quote.pdfFileName
+      ? {
+          filename: quote.pdfFileName,
+          content: buildQuotePdf(quote, settings),
+        }
+      : undefined,
   });
 
   return recordEmail({

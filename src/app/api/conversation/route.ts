@@ -5,6 +5,7 @@ import {
   writeQuoteFromConversation,
 } from "@/lib/conversation";
 import { sendQuoteEmails, sendUnpricedFollowUp } from "@/lib/email";
+import { buildPdfFileName, buildQuoteName } from "@/lib/quote-name";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { readStore, updateStore } from "@/lib/store";
@@ -100,9 +101,33 @@ export async function POST(request: Request) {
   }
 
   if (!customerName || !customerEmail) {
+    const preview = await writeQuoteFromConversation(
+      {
+        customerName: "Customer",
+        customerEmail: "pending@example.com",
+        customerPhone: "",
+        jobDescription: decision.jobDescription,
+      },
+      store.priceBook,
+      store.settings.instructions,
+      messages,
+    );
+
+    if (!preview) {
+      return NextResponse.json({
+        status: "cannot_price",
+        reply:
+          "This job is not on the price list, so I cannot give a number. Leave your name and email if you want the shop to follow up.",
+        jobDescription: decision.jobDescription,
+      });
+    }
+
+    const quoteName = buildQuoteName(preview.lineItems);
     return NextResponse.json({
       status: "need_contact",
-      reply: decision.reply,
+      reply: "",
+      quoteName,
+      pdfFileName: buildPdfFileName(quoteName),
       jobDescription: decision.jobDescription,
     });
   }
@@ -128,15 +153,17 @@ export async function POST(request: Request) {
     });
   }
 
+  const quoteName = buildQuoteName(draft.lineItems);
   const quote: Quote = {
     ...draft,
     id: `qt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     createdAt: new Date().toISOString(),
     status: "sent",
+    quoteName,
+    pdfFileName: buildPdfFileName(quoteName),
     conversation: [
       { role: "assistant", content: OPENING_MESSAGE },
       ...messages,
-      { role: "assistant", content: decision.reply },
     ],
   };
 

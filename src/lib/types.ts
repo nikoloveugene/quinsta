@@ -50,6 +50,8 @@ export type Quote = {
   generationMode: "mock" | "openai" | "anthropic";
   ownerNote?: string;
   conversation?: ConversationMessage[];
+  quoteName?: string;
+  pdfFileName?: string;
 };
 
 export type EmailRecord = {
