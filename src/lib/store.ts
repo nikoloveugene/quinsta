@@ -55,7 +55,13 @@ function defaultStore(): StoreShape {
 
 function mergeStore(parsed: Partial<StoreShape>): StoreShape {
   const defaults = defaultStore();
-  const mergedSettings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+  const mergedSettings = {
+    ...DEFAULT_SETTINGS,
+    ...parsed.settings,
+    ownerSetupComplete: Boolean(parsed.settings?.ownerSetupComplete),
+    instructionsReady: Boolean(parsed.settings?.instructionsReady),
+    setupWelcomeSeen: Boolean(parsed.settings?.setupWelcomeSeen),
+  };
   if (mergedSettings.quoteTemplate.includes("{{quoteName}}")) {
     mergedSettings.quoteTemplate = "";
     mergedSettings.quoteTemplateSource = "";

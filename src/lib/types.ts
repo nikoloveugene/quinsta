@@ -18,6 +18,9 @@ export type BusinessSettings = {
   quoteTemplateSource: string;
   siteKey: string;
   approvalMode: "owner-first" | "instant";
+  ownerSetupComplete: boolean;
+  instructionsReady: boolean;
+  setupWelcomeSeen: boolean;
 };
 
 export type PriceBookSource = {

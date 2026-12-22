@@ -517,7 +517,7 @@ export default function PriceBookPage() {
   const sourcesReady =
     Boolean(instructions.trim()) &&
     Boolean(quoteTemplateSource.trim()) &&
-    Boolean(lastSource || sources.length > 0);
+    sources.some((source) => source.kind !== "sample");
 
   async function generateExampleQuote() {
     setGeneratingExample(true);

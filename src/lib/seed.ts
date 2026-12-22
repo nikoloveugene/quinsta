@@ -12,6 +12,9 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   quoteTemplateSource: "",
   siteKey: "qs_demo_quinsta",
   approvalMode: "instant",
+  ownerSetupComplete: false,
+  instructionsReady: false,
+  setupWelcomeSeen: false,
 };
 
 export const SAMPLE_PRICE_BOOK: PriceItem[] = [

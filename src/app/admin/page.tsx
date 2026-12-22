@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { AdminNav } from "@/components/AdminNav";
+import { OwnerSetup } from "@/components/OwnerSetup";
 import { money } from "@/lib/format";
+import { modelKeyAvailable } from "@/lib/model-provider";
+import { isOwnerSetupComplete, ownerSetupState } from "@/lib/owner-setup";
 import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
@@ -18,6 +21,15 @@ export default async function AdminHomePage() {
   }
 
   const store = await readStore();
+  if (!isOwnerSetupComplete(store)) {
+    return (
+      <OwnerSetup
+        initialSetup={ownerSetupState(store)}
+        initialItems={store.priceBook}
+        initialModelAvailable={modelKeyAvailable()}
+      />
+    );
+  }
   const sent = store.quotes.filter((q) => q.status === "sent").length;
   const llm = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
     ? "Gemini"

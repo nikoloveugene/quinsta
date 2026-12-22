@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminNav } from "@/components/AdminNav";
 import { formatDate, money, statusBadge } from "@/lib/format";
+import { redirectIfOwnerSetupNeeded } from "@/lib/require-owner-setup";
 import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
@@ -17,6 +18,7 @@ export default async function InboxPage() {
     );
   }
 
+  await redirectIfOwnerSetupNeeded();
   const store = await readStore();
 
   return (

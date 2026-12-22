@@ -11,6 +11,7 @@ import {
   manualsFromSavedItems,
 } from "@/lib/price-book-rebuild";
 import { modelKeyAvailable } from "@/lib/model-provider";
+import { ownerSetupState } from "@/lib/owner-setup";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
     sources: store.priceBookSources,
     settings: store.settings,
     modelAvailable: modelKeyAvailable(),
+    setup: ownerSetupState(store),
   });
 }
 
@@ -82,6 +84,9 @@ export async function PUT(request: Request) {
           instructions: DEFAULT_SETTINGS.instructions,
           quoteTemplate: DEFAULT_SETTINGS.quoteTemplate,
           quoteTemplateSource: DEFAULT_SETTINGS.quoteTemplateSource,
+          ownerSetupComplete: false,
+          instructionsReady: false,
+          setupWelcomeSeen: false,
           businessName: body.businessName ?? current.settings.businessName,
           ownerEmail: body.ownerEmail ?? current.settings.ownerEmail,
         },
@@ -126,6 +131,10 @@ export async function PUT(request: Request) {
           typeof body.instructions === "string"
             ? body.instructions
             : current.settings.instructions,
+        instructionsReady:
+          typeof body.instructions === "string"
+            ? Boolean(body.instructions.trim())
+            : current.settings.instructionsReady,
         quoteTemplate:
           typeof body.quoteTemplate === "string"
             ? body.quoteTemplate
@@ -148,5 +157,6 @@ export async function PUT(request: Request) {
     source: store.priceBookSource,
     sources: store.priceBookSources,
     settings: store.settings,
+    setup: ownerSetupState(store),
   });
 }

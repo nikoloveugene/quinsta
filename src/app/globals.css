@@ -5,30 +5,30 @@
 :root,
 [data-theme="quinsta"] {
   --page-glow: radial-gradient(
-      1200px 600px at 10% -10%,
-      rgba(245, 197, 24, 0.18),
-      transparent 55%
+      980px 520px at 6% -14%,
+      rgba(245, 197, 24, 0.14),
+      transparent 58%
     ),
     radial-gradient(
-      900px 500px at 90% 0%,
-      rgba(196, 120, 42, 0.12),
-      transparent 50%
+      760px 420px at 100% -4%,
+      rgba(92, 132, 148, 0.1),
+      transparent 54%
     ),
-    linear-gradient(180deg, #f8f6f1 0%, #efebe3 100%);
+    linear-gradient(165deg, #f7f5f0 0%, #eef1f2 52%, #e8ece8 100%);
 }
 
 [data-theme="quinsta-dark"] {
   --page-glow: radial-gradient(
-      1000px 520px at 12% -8%,
-      rgba(245, 197, 24, 0.18),
-      transparent 55%
+      920px 500px at 8% -16%,
+      rgba(245, 197, 24, 0.12),
+      transparent 58%
     ),
     radial-gradient(
-      800px 480px at 88% 0%,
-      rgba(212, 146, 63, 0.08),
-      transparent 50%
+      720px 420px at 100% 0%,
+      rgba(88, 132, 150, 0.12),
+      transparent 52%
     ),
-    linear-gradient(180deg, #0f1411 0%, #121814 45%, #151c17 100%);
+    linear-gradient(165deg, #0b1010 0%, #121814 46%, #10161a 100%);
 }
 
 html {
@@ -89,3 +89,18 @@ body {
 .price-book-reveal > *:nth-child(7) { animation-delay: 0.2s; }
 .price-book-reveal > *:nth-child(8) { animation-delay: 0.23s; }
 .price-book-reveal > *:nth-child(n + 9) { animation-delay: 0.26s; }
+
+@keyframes setup-panel {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.setup-panel {
+  animation: setup-panel 0.38s ease both;
+}

@@ -1,5 +1,6 @@
 import { AdminNav } from "@/components/AdminNav";
 import { getAppOrigin } from "@/lib/app-url";
+import { redirectIfOwnerSetupNeeded } from "@/lib/require-owner-setup";
 import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
@@ -16,6 +17,7 @@ export default async function EmbedPage() {
     );
   }
 
+  await redirectIfOwnerSetupNeeded();
   const store = await readStore();
   const origin = await getAppOrigin();
   const hostedLink = `${origin}/quote`;

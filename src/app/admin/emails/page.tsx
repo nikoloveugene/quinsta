@@ -4,6 +4,7 @@ import {
   emailsNeedingBackfill,
   groupEmailThreads,
 } from "@/lib/email-threads";
+import { redirectIfOwnerSetupNeeded } from "@/lib/require-owner-setup";
 import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 
@@ -20,6 +21,7 @@ export default async function EmailsPage() {
     );
   }
 
+  await redirectIfOwnerSetupNeeded();
   let store = await readStore();
   const hasResend = Boolean(process.env.RESEND_API_KEY);
 

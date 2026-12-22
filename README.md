@@ -9,7 +9,7 @@ The same page is reached two ways:
 
 If the price book cannot price the job, Quinsta does not invent a number.
 
-The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) so you can try the flow immediately. That is example data, not the product category.
+The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) so the customer page can quote immediately. That is example data, not the product category. The first time an owner opens Admin, Quinsta shows a short welcome and a three-step setup: owner instructions, a quote example, and pricing source files. After those are added, it generates the price book list.
 
 ## Stack
 
@@ -35,7 +35,7 @@ App: [http://127.0.0.1:4317](http://127.0.0.1:4317)
 |---|---|
 | `/` | Product landing |
 | `/quote` | Hosted customer conversation and estimate page |
-| `/admin` | Owner overview |
+| `/admin` | Owner overview, or first-time setup until the price book is ready |
 | `/admin/price-book` | Owner instructions, quote example template, pricing source files, and quote rules |
 | `/admin/inbox` | Quotes sent to customers (quality check) |
 | `/admin/embed` | Website snippet and bio link |
