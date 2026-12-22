@@ -4,10 +4,14 @@ import { generateQuote } from "@/lib/quote-engine";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { quoteRules } from "@/lib/quote-rules";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 import type { Quote } from "@/lib/types";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const store = await readStore();
   return NextResponse.json({
     quotes: store.quotes,
@@ -16,6 +20,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { syncDriveSources } from "@/lib/price-book-apply";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -12,6 +13,9 @@ function authorizeCron(request: Request): boolean {
 }
 
 export async function GET(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   if (!authorizeCron(request)) {
     return NextResponse.json({ error: "Forbidden." }, { status: 401 });
   }
@@ -19,6 +23,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
   return runSync();

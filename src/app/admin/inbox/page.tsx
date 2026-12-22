@@ -1,11 +1,22 @@
 import Link from "next/link";
 import { AdminNav } from "@/components/AdminNav";
 import { formatDate, money, statusBadge } from "@/lib/format";
+import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function InboxPage() {
+  if (await pageViewerDenied()) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16">
+        <div className="alert alert-error">
+          <span>This page needs a signed-in viewer.</span>
+        </div>
+      </main>
+    );
+  }
+
   const store = await readStore();
 
   return (

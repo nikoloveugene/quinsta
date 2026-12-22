@@ -7,6 +7,7 @@ import {
   type QuoteFormatProfile,
 } from "@/lib/quote-format";
 import { isModelQuotaError } from "@/lib/model-provider";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { updateStore } from "@/lib/store";
 import { withTimeout } from "@/lib/with-timeout";
@@ -89,6 +90,9 @@ async function saveTemplate(opts: {
 }
 
 export async function POST(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

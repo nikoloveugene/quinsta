@@ -1,11 +1,22 @@
 import Link from "next/link";
 import { AdminNav } from "@/components/AdminNav";
 import { money } from "@/lib/format";
+import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminHomePage() {
+  if (await pageViewerDenied()) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16">
+        <div className="alert alert-error">
+          <span>This page needs a signed-in viewer.</span>
+        </div>
+      </main>
+    );
+  }
+
   const store = await readStore();
   const sent = store.quotes.filter((q) => q.status === "sent").length;
   const llm = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY

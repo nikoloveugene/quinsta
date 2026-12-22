@@ -10,10 +10,14 @@ import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { isModelQuotaError } from "@/lib/model-provider";
 import { quoteRules } from "@/lib/quote-rules";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 import type { ConversationMessage, Quote } from "@/lib/types";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   return NextResponse.json({
     status: "ask",
     reply: OPENING_MESSAGE,
@@ -21,6 +25,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

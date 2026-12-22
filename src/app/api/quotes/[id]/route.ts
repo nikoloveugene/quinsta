@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { readStore } from "@/lib/store";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const { id } = await context.params;
   const store = await readStore();
   const quote = store.quotes.find((q) => q.id === id);

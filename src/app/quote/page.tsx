@@ -1,6 +1,7 @@
 import { PersonaSwitch } from "@/components/PersonaSwitch";
 import { QuoteConversation } from "@/components/QuoteConversation";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { pageViewerDenied } from "@/lib/require-viewer";
 import { isAllowedSiteKey } from "@/lib/site-key";
 import { readStore } from "@/lib/store";
 
@@ -11,6 +12,16 @@ export default async function QuotePage({
 }: {
   searchParams: Promise<{ siteKey?: string; embed?: string }>;
 }) {
+  if (await pageViewerDenied()) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16">
+        <div className="alert alert-error">
+          <span>This page needs a signed-in viewer.</span>
+        </div>
+      </main>
+    );
+  }
+
   const params = await searchParams;
   const store = await readStore();
   const embed = params.embed === "1";

@@ -4,11 +4,22 @@ import {
   emailsNeedingBackfill,
   groupEmailThreads,
 } from "@/lib/email-threads";
+import { pageViewerDenied } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmailsPage() {
+  if (await pageViewerDenied()) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16">
+        <div className="alert alert-error">
+          <span>This page needs a signed-in viewer.</span>
+        </div>
+      </main>
+    );
+  }
+
   let store = await readStore();
   const hasResend = Boolean(process.env.RESEND_API_KEY);
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
 import { isModelQuotaError } from "@/lib/model-provider";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
 export const runtime = "nodejs";
@@ -14,6 +15,9 @@ function collectFiles(form: FormData): File[] {
 }
 
 export async function POST(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

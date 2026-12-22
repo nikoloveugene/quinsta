@@ -11,6 +11,7 @@ import {
   manualsFromSavedItems,
 } from "@/lib/price-book-rebuild";
 import { modelKeyAvailable } from "@/lib/model-provider";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
 
@@ -33,7 +34,10 @@ function normalizeItems(items: unknown): PriceItem[] | null {
   });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const store = await readStore();
   return NextResponse.json({
     items: store.priceBook,
@@ -46,6 +50,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

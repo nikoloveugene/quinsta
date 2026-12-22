@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const store = await readStore();
   const hasResend = Boolean(process.env.RESEND_API_KEY);
   return NextResponse.json({
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 

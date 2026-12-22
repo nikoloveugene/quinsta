@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { emailCustomerEstimate } from "@/lib/email";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
+import { refuseUnverified } from "@/lib/require-viewer";
 import { readStore, updateStore } from "@/lib/store";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const denied = await refuseUnverified(request);
+  if (denied) return denied;
+
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
