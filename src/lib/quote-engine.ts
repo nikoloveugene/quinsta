@@ -36,7 +36,6 @@ const WHOLE_JOB_UNITS = new Set([
   "visit",
   "application",
   "package",
-  "each",
   "service",
   "session",
   "appointment",
@@ -53,10 +52,27 @@ export function tokenize(text: string): string[] {
     .filter((t) => t.length > 1);
 }
 
+export function normalizeUnit(unit: string): string {
+  const trimmed = unit.trim();
+  if (!trimmed) return "job";
+  if (/^\$?\s*\d/.test(trimmed)) return "each";
+  if (/^(per\s*)?sqs?$/i.test(trimmed) || /^per\s*sq\.?\s*ft$/i.test(trimmed)) {
+    return "sq ft";
+  }
+  if (/^000\b/.test(trimmed)) return "sq ft";
+  return trimmed.replace(/^per\s+/i, "");
+}
+
 export function unitNeedsQuantity(unit: string): boolean {
-  const normalized = unit.trim().toLowerCase();
+  const normalized = normalizeUnit(unit).toLowerCase();
   if (!normalized) return false;
   return !WHOLE_JOB_UNITS.has(normalized);
+}
+
+export function unitIsArea(unit: string): boolean {
+  return /(sq\.?\s*ft|square\s*feet|sqft|per\s*sq|^sqs?$)/i.test(
+    normalizeUnit(unit),
+  );
 }
 
 function unitPatterns(unit: string): RegExp[] {
@@ -139,8 +155,32 @@ function textClauses(text: string): string[] {
 
 function itemMentioned(item: PriceItem, text: string): boolean {
   const lower = text.toLowerCase();
-  if (item.keywords.some((keyword) => lower.includes(keyword))) return true;
-  return tokenize(item.name).some((token) => tokenize(text).includes(token));
+  if (
+    item.keywords.some(
+      (keyword) =>
+        lower.includes(keyword) ||
+        lower.includes(`${keyword}s`) ||
+        (keyword.endsWith("s") && lower.includes(keyword.slice(0, -1))),
+    )
+  ) {
+    return true;
+  }
+  const textTokens = new Set(tokenize(text));
+  return tokenize(item.name).some((token) => tokenMatches(textTokens, token));
+}
+
+export function quantityFromWorkArea(
+  item: PriceItem,
+  text: string,
+): number | null {
+  const area = workAreaSquareFeet(text);
+  if (!area) return null;
+  if (unitIsArea(item.unit)) return area;
+  const haystack = `${item.name} ${item.notes ?? ""} ${item.unit}`.toLowerCase();
+  if (/\b(sod|gravel|seed|overseed|sq\.?\s*ft|square)\b/.test(haystack)) {
+    return area;
+  }
+  return null;
 }
 
 export function extractQuantityForItem(
@@ -149,15 +189,17 @@ export function extractQuantityForItem(
   itemsSharingUnit: PriceItem[],
 ): number | null {
   if (!unitNeedsQuantity(item.unit)) return 1;
+  const fromArea = quantityFromWorkArea(item, text);
+  if (fromArea) return fromArea;
 
   for (const clause of textClauses(text)) {
     if (!itemMentioned(item, clause)) continue;
-    const quantity = extractQuantity(item.unit, clause);
+    const quantity = extractQuantity(normalizeUnit(item.unit), clause);
     if (quantity) return quantity;
   }
 
   if (itemsSharingUnit.length === 1) {
-    return extractQuantity(item.unit, text);
+    return extractQuantity(normalizeUnit(item.unit), text);
   }
 
   return null;
@@ -177,9 +219,19 @@ export function extractQuantity(unit: string, text: string): number | null {
 
 export function extractWorkAreaSize(text: string): string | null {
   const match = text.match(
-    /(\d+(?:\.\d+)?)\s*(?:sq\.?\s*ft|square\s*feet|sqft|acres?)/i,
+    /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:sq\.?\s*ft|square\s*feet|sqft|acres?)/i,
   );
   return match ? match[0] : null;
+}
+
+export function workAreaSquareFeet(text: string): number | null {
+  const match = text.match(
+    /(\d+(?:,\d{3})*(?:\.\d+)?)\s*(sq\.?\s*ft|square\s*feet|sqft|acres?)/i,
+  );
+  if (!match?.[1] || !match[2]) return null;
+  const amount = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return /acre/i.test(match[2]) ? Math.round(amount * 43560) : amount;
 }
 
 export function customerDoesNotKnow(text: string): boolean {
@@ -188,18 +240,25 @@ export function customerDoesNotKnow(text: string): boolean {
   );
 }
 
+function tokenMatches(tokens: Set<string>, keyword: string): boolean {
+  if (tokens.has(keyword)) return true;
+  if (tokens.has(`${keyword}s`)) return true;
+  if (keyword.endsWith("s") && tokens.has(keyword.slice(0, -1))) return true;
+  return false;
+}
+
 function scoreItem(item: PriceItem, tokens: Set<string>, text: string): number {
   let score = 0;
   for (const keyword of item.keywords) {
     if (keyword.includes(" ")) {
       if (text.includes(keyword)) score += 4;
-    } else if (tokens.has(keyword)) {
+    } else if (tokenMatches(tokens, keyword)) {
       score += 2;
     }
   }
   const nameTokens = tokenize(item.name);
   for (const token of nameTokens) {
-    if (tokens.has(token)) score += 1;
+    if (tokenMatches(tokens, token)) score += 1;
   }
   return score;
 }
@@ -239,9 +298,22 @@ export function matchPriceBookItems(
   if (ranked.length === 0) return [];
 
   const top = ranked[0].score;
+  const generic = new Set(["lawn", "yard", "beds", "care", "job", "the", "and"]);
   let selected = ranked
-    .filter((row) => row.score >= Math.max(3, top - 3))
-    .slice(0, 6)
+    .filter((row) => {
+      if (row.score < 3) return false;
+      if (row.score >= Math.max(3, top - 3)) return true;
+      const distinctiveKeyword = row.item.keywords.some((keyword) => {
+        if (generic.has(keyword) || keyword.length < 3) return false;
+        return text.includes(keyword) || text.includes(`${keyword}s`);
+      });
+      const distinctiveName = tokenize(row.item.name).some(
+        (token) =>
+          token.length > 3 && !generic.has(token) && tokenMatches(tokens, token),
+      );
+      return distinctiveKeyword || distinctiveName;
+    })
+    .slice(0, 8)
     .map((row) => row.item);
 
   const lawnItems = selected.filter((item) => item.category === "Lawn care");
@@ -264,7 +336,7 @@ export function itemsSharingUnit(
   return items.filter(
     (item) =>
       unitNeedsQuantity(item.unit) &&
-      item.unit.trim().toLowerCase() === normalized,
+      normalizeUnit(item.unit).toLowerCase() === normalizeUnit(normalized).toLowerCase(),
   );
 }
 
@@ -314,6 +386,14 @@ export function needsWorkAreaSize(
 ): boolean {
   if (extractWorkAreaSize(jobDescription)) return false;
   return items.some((item) => {
+    if (
+      unitIsArea(item.unit) ||
+      /\b(sod|gravel|seed|overseed)\b/.test(
+        `${item.name} ${item.notes ?? ""} ${item.unit}`.toLowerCase(),
+      )
+    ) {
+      return true;
+    }
     const notes = `${item.notes ?? ""} ${item.name} ${item.category}`.toLowerCase();
     return (
       !unitNeedsQuantity(item.unit) &&
@@ -346,7 +426,7 @@ export function groundLineItems(
       sku: bookItem.sku,
       name: bookItem.name,
       quantity,
-      unit: bookItem.unit,
+      unit: normalizeUnit(bookItem.unit),
       unitPrice,
       lineTotal: Math.round(quantity * unitPrice * 100) / 100,
     });
@@ -406,7 +486,7 @@ export function generateMockQuote(
       sku: item.sku,
       name: item.name,
       quantity,
-      unit: item.unit,
+      unit: normalizeUnit(item.unit),
       unitPrice: item.price,
       lineTotal: Math.round(quantity * item.price * 100) / 100,
     };

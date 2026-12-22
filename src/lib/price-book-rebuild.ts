@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { mergePriceBookItems } from "./price-book-merge";
+import { isUsablePriceItem } from "./price-book-parse";
 import { priceBookToCsv } from "./seed";
 import type { PriceBookSource, PriceItem, StoreShape } from "./types";
 
@@ -20,7 +21,9 @@ export function rebuildPriceBook(store: StoreShape): {
   let items: PriceItem[] = [];
 
   for (const source of store.priceBookSources) {
-    const usable = source.items.filter((item) => !removed.has(item.sku));
+    const usable = source.items.filter(
+      (item) => !removed.has(item.sku) && isUsablePriceItem(item),
+    );
     items = mergePriceBookItems(items, usable);
   }
 

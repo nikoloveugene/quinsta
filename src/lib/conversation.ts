@@ -1,11 +1,14 @@
 import {
   customerDoesNotKnow,
+  extractWorkAreaSize,
   generateQuote,
   matchPriceBookItems,
   missingQuantities,
   needsWorkAreaSize,
+  normalizeUnit,
   parseQuantityAnswer,
   resolveQuantitiesFromText,
+  unitIsArea,
   type GroundedQuote,
 } from "./quote-engine";
 import type {
@@ -26,6 +29,7 @@ export const OPENING_MESSAGE =
 
 export type ConversationStatus =
   | "ask"
+  | "need_confirm"
   | "need_contact"
   | "quoted"
   | "cannot_price";
@@ -51,6 +55,25 @@ function customerText(messages: ConversationMessage[]): string {
     .join("\n");
 }
 
+function conversationText(messages: ConversationMessage[]): string {
+  const text = customerText(messages);
+  if (extractWorkAreaSize(text)) return text;
+
+  for (let index = 0; index < messages.length - 1; index++) {
+    const message = messages[index];
+    const next = messages[index + 1];
+    if (
+      message.role === "assistant" &&
+      message.content.toLowerCase().includes("size of the work area") &&
+      next?.role === "customer" &&
+      /^\d+(?:\.\d+)?$/.test(next.content.trim())
+    ) {
+      return `${text}\n${next.content.trim()} sq ft`;
+    }
+  }
+  return text;
+}
+
 function askedAlready(messages: ConversationMessage[], snippet: string): boolean {
   const needle = snippet.toLowerCase();
   return messages.some(
@@ -61,7 +84,7 @@ function askedAlready(messages: ConversationMessage[], snippet: string): boolean
 }
 
 function pluralUnit(unit: string): string {
-  const trimmed = unit.trim();
+  const trimmed = normalizeUnit(unit);
   if (!trimmed) return "units";
   if (/s$/i.test(trimmed) || /\b(ft|sq ft|sqft)\b/i.test(trimmed)) return trimmed;
   if (/[^aeiou]y$/i.test(trimmed)) return `${trimmed.slice(0, -1)}ies`;
@@ -69,7 +92,54 @@ function pluralUnit(unit: string): string {
 }
 
 function quantityQuestion(item: PriceItem): string {
-  return `How many ${pluralUnit(item.unit)} of ${item.name} do you need?`;
+  const unit = normalizeUnit(item.unit);
+  if (unitIsArea(unit)) {
+    return "What is the approximate size of the work area?";
+  }
+  if (/hour/i.test(unit)) {
+    return `How many hours of ${item.name} do you need?`;
+  }
+  if (/each|plant|shrub/i.test(unit)) {
+    return `How many ${item.name} should I include?`;
+  }
+  return `How many ${pluralUnit(unit)} of ${item.name} do you need?`;
+}
+
+function customerConfirmed(text: string): boolean {
+  return /^(yes|yep|yeah|correct|confirmed|looks good|that'?s right|ok|okay|please quote|go ahead)\b/i.test(
+    text.trim(),
+  );
+}
+
+function confirmationAsked(messages: ConversationMessage[]): boolean {
+  return askedAlready(messages, "please confirm these job details");
+}
+
+function jobSummary(
+  messages: ConversationMessage[],
+  items: PriceItem[],
+): string {
+  const jobDescription = conversationText(messages);
+  const quantities = resolveConversationQuantities(messages, items);
+  const size = extractWorkAreaSize(jobDescription);
+  const lines = items.map((item) => {
+    const quantity = quantities[item.sku] ?? 1;
+    const unit = normalizeUnit(item.unit);
+    return `- ${item.name}: ${quantity} ${unit}`;
+  });
+  return [
+    "Please confirm these job details:",
+    jobDescription,
+    size ? `Work area: ${size}` : "",
+    ...lines,
+    "Reply yes to confirm, or tell me what to change.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function brokenQuestion(question: string): boolean {
+  return /how many\s+\$|how many\s+per\s*sq|\$\d+(?:\.\d+)?s\b/i.test(question);
 }
 
 function itemForQuestion(
@@ -84,7 +154,7 @@ export function resolveConversationQuantities(
   messages: ConversationMessage[],
   items: PriceItem[],
 ): Record<string, number> {
-  const quantities = resolveQuantitiesFromText(items, customerText(messages));
+  const quantities = resolveQuantitiesFromText(items, conversationText(messages));
   let pending: PriceItem | undefined;
 
   for (const message of messages) {
@@ -93,7 +163,10 @@ export function resolveConversationQuantities(
       continue;
     }
     if (!pending) continue;
-    const answered = parseQuantityAnswer(message.content, pending.unit);
+    const answered = parseQuantityAnswer(
+      message.content,
+      normalizeUnit(pending.unit),
+    );
     if (answered) quantities[pending.sku] = answered;
     pending = undefined;
   }
@@ -105,12 +178,12 @@ function decideWithMock(
   messages: ConversationMessage[],
   priceBook: PriceItem[],
 ): ConversationDecision {
-  const jobDescription = customerText(messages);
+  const jobDescription = conversationText(messages);
   const lastCustomer =
     [...messages].reverse().find((message) => message.role === "customer")
       ?.content ?? "";
 
-  if (!jobDescription) {
+  if (!customerText(messages)) {
     return {
       status: "ask",
       reply: OPENING_MESSAGE,
@@ -138,8 +211,22 @@ function decideWithMock(
     };
   }
 
+  if (
+    needsWorkAreaSize(matched, jobDescription) &&
+    !askedAlready(messages, "size of the work area")
+  ) {
+    return {
+      status: "ask",
+      reply:
+        "What is the approximate size of the work area? Square feet or acres is enough. If you do not know, say so.",
+      jobDescription,
+    };
+  }
+
   const quantities = resolveConversationQuantities(messages, matched);
-  const missing = missingQuantities(matched, jobDescription, quantities);
+  const missing = missingQuantities(matched, jobDescription, quantities).filter(
+    (item) => !unitIsArea(item.unit),
+  );
   if (missing.length > 0) {
     const item = missing[0];
     const question = quantityQuestion(item);
@@ -151,8 +238,11 @@ function decideWithMock(
         jobDescription,
       };
     }
-    if (alreadyAsked && parseQuantityAnswer(lastCustomer, item.unit)) {
-      quantities[item.sku] = parseQuantityAnswer(lastCustomer, item.unit) as number;
+    if (alreadyAsked && parseQuantityAnswer(lastCustomer, normalizeUnit(item.unit))) {
+      quantities[item.sku] = parseQuantityAnswer(
+        lastCustomer,
+        normalizeUnit(item.unit),
+      ) as number;
     } else if (alreadyAsked) {
       return {
         status: "cannot_price",
@@ -170,18 +260,6 @@ function decideWithMock(
 
   if (
     needsWorkAreaSize(matched, jobDescription) &&
-    !askedAlready(messages, "size of the work area")
-  ) {
-    return {
-      status: "ask",
-      reply:
-        "What is the approximate size of the work area? Square feet or acres is enough. If you do not know, say so.",
-      jobDescription,
-    };
-  }
-
-  if (
-    needsWorkAreaSize(matched, jobDescription) &&
     askedAlready(messages, "size of the work area") &&
     customerDoesNotKnow(lastCustomer)
   ) {
@@ -192,12 +270,28 @@ function decideWithMock(
     matched,
     jobDescription,
     resolveConversationQuantities(messages, matched),
-  );
+  ).filter((item) => !unitIsArea(item.unit) || !extractWorkAreaSize(jobDescription));
   if (stillMissing.length > 0) {
     return {
       status: "cannot_price",
       reply:
         "I still do not have every amount needed to price this from the price list, so I cannot write a number. Leave your name and email if you want the shop to follow up.",
+      jobDescription,
+    };
+  }
+
+  if (!confirmationAsked(messages)) {
+    return {
+      status: "need_confirm",
+      reply: jobSummary(messages, matched),
+      jobDescription,
+    };
+  }
+
+  if (!customerConfirmed(lastCustomer)) {
+    return {
+      status: "need_confirm",
+      reply: jobSummary(messages, matched),
       jobDescription,
     };
   }
@@ -215,7 +309,7 @@ async function decideWithModel(
   instructions: string,
   provider: "gemini" | "openai" | "anthropic",
 ): Promise<ConversationDecision | null> {
-  const jobDescription = customerText(messages);
+  const jobDescription = conversationText(messages);
   const catalog = priceBook.map((item) => ({
     sku: item.sku,
     name: item.name,
@@ -226,7 +320,10 @@ async function decideWithModel(
 
   const system = [
     "You help a shop quote jobs from its price book.",
-    "Ask one short question at a time when a needed quantity, size, or service detail is missing.",
+    "Ask only for details the customer must supply, such as the approximate size of the work area.",
+    "Do not ask the customer to convert units or to repeat a quantity you can calculate from the work area.",
+    "Do not ask questions that use a price or a broken unit as the quantity.",
+    "Calculate square feet of sod, gravel, and similar area work from the work area size.",
     "Do not show the full price list.",
     "Do not invent a price, SKU, or quantity.",
     "If the job is not on the price book, set action to cannot_price.",
@@ -314,7 +411,13 @@ async function decideWithModel(
 
   if (parsed.action === "ask") {
     const question = parsed.question?.trim();
-    if (!question) return null;
+    if (!question || brokenQuestion(question)) {
+      return decideWithMock(messages, priceBook);
+    }
+    const mockCheck = decideWithMock(messages, priceBook);
+    if (mockCheck.status === "need_confirm" || mockCheck.status === "need_contact") {
+      return mockCheck;
+    }
     return {
       status: "ask",
       reply: question,
@@ -324,7 +427,11 @@ async function decideWithModel(
 
   if (parsed.action === "ready") {
     const mockCheck = decideWithMock(messages, priceBook);
-    if (mockCheck.status === "ask" || mockCheck.status === "cannot_price") {
+    if (
+      mockCheck.status === "ask" ||
+      mockCheck.status === "cannot_price" ||
+      mockCheck.status === "need_confirm"
+    ) {
       return mockCheck;
     }
     return {
@@ -378,10 +485,11 @@ export async function writeQuoteFromConversation(
   instructions: string,
   messages: ConversationMessage[] = [],
 ): Promise<GroundedQuote | null> {
-  const matched = matchPriceBookItems(input.jobDescription, priceBook);
+  const jobDescription = conversationText(messages) || input.jobDescription;
+  const matched = matchPriceBookItems(jobDescription, priceBook);
   const resolvedQuantities = resolveConversationQuantities(messages, matched);
   return generateQuote(
-    { ...input, resolvedQuantities },
+    { ...input, jobDescription, resolvedQuantities },
     priceBook,
     instructions,
   );

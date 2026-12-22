@@ -10,7 +10,7 @@ const OPENING =
 const EXAMPLE_JOB_DETAILS =
   "Spring cleanup for front and back yard, 3 yards of mulch in the front beds, shrub trim along the driveway, and fertilize the lawn.";
 
-type Status = "ask" | "need_contact" | "quoted" | "cannot_price";
+type Status = "ask" | "need_confirm" | "need_contact" | "quoted" | "cannot_price";
 
 export function QuoteConversation({
   siteKey,
@@ -86,7 +86,7 @@ export function QuoteConversation({
   async function onSend(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || loading || status !== "ask") return;
+    if (!text || loading || (status !== "ask" && status !== "need_confirm")) return;
     const nextMessages: ConversationMessage[] = [
       ...messages,
       { role: "customer", content: text },
@@ -237,7 +237,7 @@ export function QuoteConversation({
         </div>
       )}
 
-      {status === "ask" && !quote && (
+      {(status === "ask" || status === "need_confirm") && !quote && (
         <form className="border-t border-base-300 pt-3" onSubmit={onSend}>
           <div className="relative">
             <textarea

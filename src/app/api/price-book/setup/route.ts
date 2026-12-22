@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
+import { analyzePriceBookText } from "@/lib/ingest";
 import { ownerFilesReady, ownerSetupState } from "@/lib/owner-setup";
+import { isUsablePriceItem } from "@/lib/price-book-parse";
 import { rebuildPriceBook } from "@/lib/price-book-rebuild";
 import { resetOwnerSetup } from "@/lib/reset-owner-setup";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { readStore, updateStore } from "@/lib/store";
+import type { PriceBookSource } from "@/lib/types";
 
 export async function GET(request: Request) {
   const denied = await refuseUnverified(request);
@@ -86,18 +89,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const store = await updateStore((raw) => {
-      const sources = raw.priceBookSources.filter(
-        (source) => source.kind !== "sample",
+    const sources = current.priceBookSources.filter(
+      (source) => source.kind !== "sample",
+    );
+    const analyzedSources: PriceBookSource[] = [];
+    for (const source of sources) {
+      const analyzed = await analyzePriceBookText(
+        source.extractedText,
+        source.mimeType || "text",
       );
+      analyzedSources.push({
+        ...source,
+        items: analyzed.items.filter(isUsablePriceItem),
+      });
+    }
+
+    const store = await updateStore((raw) => {
       const rebuilt = rebuildPriceBook({
         ...raw,
-        priceBookSources: sources,
+        priceBookSources: analyzedSources,
       });
       return {
         ...raw,
-        priceBookSources: sources,
-        priceBook: rebuilt.items,
+        priceBookSources: analyzedSources,
+        priceBook: rebuilt.items.filter(isUsablePriceItem),
         priceBookRaw: rebuilt.raw,
         priceBookSource: rebuilt.source,
         settings: {
