@@ -8,10 +8,16 @@ export async function readApiJson<T>(
     throw new Error(fallbackError);
   }
   if (trimmed.startsWith("<")) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Sign in again, then try Next.");
+    }
+    if (response.status === 502 || response.status === 504 || response.status === 524) {
+      throw new Error(
+        "The server timed out before it finished that setup step. The file was not added. Try again.",
+      );
+    }
     throw new Error(
-      response.status === 401 || response.status === 403
-        ? "Sign in again, then try Next."
-        : "Quinsta could not finish that setup step. The server returned a page instead of a result. Try Next again.",
+      `Quinsta could not finish that setup step. The server returned a page (${response.status}) instead of a result. Try again.`,
     );
   }
   try {

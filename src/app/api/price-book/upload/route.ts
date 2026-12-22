@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
 import { clarificationState } from "@/lib/price-book-clarify";
+import { ownerSetupState } from "@/lib/owner-setup";
 import { isModelQuotaError } from "@/lib/model-provider";
 import { requireViewer } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
@@ -17,6 +18,19 @@ function collectFiles(form: FormData): File[] {
 }
 
 export async function POST(request: Request) {
+  try {
+    return await handleUpload(request);
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: publicUploadError(err),
+      },
+      { status: isModelQuotaError(err) ? 429 : 500 },
+    );
+  }
+}
+
+async function handleUpload(request: Request) {
   const viewer = await requireViewer(request);
   if (viewer instanceof Response) return viewer;
 
@@ -60,6 +74,7 @@ export async function POST(request: Request) {
       warnings: result.warnings,
       message: result.message,
       clarification: clarificationState(result.store),
+      setup: ownerSetupState(result.store),
     });
   } catch (err) {
     return NextResponse.json(

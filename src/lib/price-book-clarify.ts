@@ -3,7 +3,11 @@ import {
   NO_MODEL_WARNING,
   specificAmbiguityQuestions,
 } from "./ingest";
-import { isModelQuotaError, modelKeyAvailable } from "./model-provider";
+import {
+  isModelQuotaError,
+  modelKeyAvailable,
+  PRICE_BOOK_ROUTE_BUDGET_MS,
+} from "./model-provider";
 import { ownerPriceSources } from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
 import { rebuildPriceBook } from "./price-book-rebuild";
@@ -63,6 +67,7 @@ export async function reanalyzeOwnerSources(
   const sources: PriceBookSource[] = [];
   let confident = true;
   const ownerSources = ownerPriceSources(store.priceBookSources);
+  const deadline = Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
 
   if (ownerSources.length === 0) {
     return {
@@ -83,6 +88,7 @@ export async function reanalyzeOwnerSources(
         source.extractedText,
         source.mimeType || "text",
         clarification,
+        deadline,
       );
       warnings.push(...analyzed.warnings);
       if (!analyzed.confident) {

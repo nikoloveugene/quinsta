@@ -258,12 +258,16 @@ export function OwnerSetup({
         credentials: "same-origin",
         body,
       });
-      const data = await readApiJson<{ error?: string }>(
-        response,
-        "Upload failed.",
-      );
+      const data = await readApiJson<{
+        error?: string;
+        setup?: OwnerSetupState;
+        clarification?: PriceBookClarificationState;
+      }>(response, "Upload failed.");
       if (!response.ok) throw new Error(data.error || "Upload failed.");
-      await maybeGenerate(await refreshSetup());
+      if (data.setup) setSetup(data.setup);
+      if (data.clarification) setClarification(data.clarification);
+      const nextSetup = data.setup ?? (await refreshSetup());
+      await maybeGenerate(nextSetup);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -273,9 +277,19 @@ export function OwnerSetup({
   }
 
   function goNext() {
-    if (activeStep === "files") setActiveStep("quote");
-    else if (activeStep === "quote") setActiveStep("instructions");
-    else void saveInstructionsAndContinue();
+    if (activeStep === "files") {
+      if (!setup?.filesReady) {
+        setError("Add a pricing source file first.");
+        return;
+      }
+      setActiveStep("quote");
+      return;
+    }
+    if (activeStep === "quote") {
+      setActiveStep("instructions");
+      return;
+    }
+    void saveInstructionsAndContinue();
   }
 
   return (
@@ -490,7 +504,7 @@ export function OwnerSetup({
                     <button
                       type="button"
                       className="btn btn-primary w-full sm:w-auto"
-                      disabled={saving || generating}
+                      disabled={saving || generating || uploadingFiles || uploadingQuote}
                       onClick={goNext}
                     >
                       {saving || generating ? (

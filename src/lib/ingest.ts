@@ -5,6 +5,7 @@ import {
   isModelQuotaError,
   modelKeyAvailable,
   PRICE_BOOK_GEMINI_TIMEOUT_MS,
+  PRICE_BOOK_ROUTE_BUDGET_MS,
   throwIfModelFailed,
 } from "./model-provider";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -236,9 +237,25 @@ function isTimeoutError(err: unknown): boolean {
 function modelFailureMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "The model call failed.";
   const detail = isTimeoutError(err)
-    ? `The Gemini call timed out after ${PRICE_BOOK_GEMINI_TIMEOUT_MS / 1000} seconds.`
+    ? "The Gemini call timed out before the upload request time limit."
     : raw;
   return `AI could not read this source. ${detail} The file was kept, and the price book was not updated.`;
+}
+
+function routeDeadline(startedAt = Date.now()): number {
+  return startedAt + PRICE_BOOK_ROUTE_BUDGET_MS;
+}
+
+function timeoutError(): Error {
+  const err = new Error("The Gemini call timed out before the upload request time limit.");
+  err.name = "TimeoutError";
+  return err;
+}
+
+function attemptTimeoutMs(deadline: number): number {
+  const remaining = deadline - Date.now() - 1500;
+  if (remaining < 3000) throw timeoutError();
+  return Math.min(PRICE_BOOK_GEMINI_TIMEOUT_MS, remaining);
 }
 
 function emptyModelReplyMessage(): string {
@@ -338,26 +355,31 @@ function analysisPrompt(
 async function analyzePriceBookWithGemini(
   text: string,
   clarification: PriceBookClarificationMessage[],
+  timeoutMs: number,
 ): Promise<string> {
   return generateGeminiText({
     json: true,
     prompt: analysisPrompt(text, clarification),
-    timeoutMs: PRICE_BOOK_GEMINI_TIMEOUT_MS,
+    timeoutMs,
   });
 }
 
 async function readPriceBookWithModel(
   text: string,
   clarification: PriceBookClarificationMessage[],
+  deadline: number,
 ): Promise<string> {
-  const read = () =>
-    geminiApiKey()
-      ? analyzePriceBookWithGemini(text, clarification)
-      : analyzePriceBookWithOpenAI(text, clarification);
+  const read = () => {
+    const timeoutMs = attemptTimeoutMs(deadline);
+    return geminiApiKey()
+      ? analyzePriceBookWithGemini(text, clarification, timeoutMs)
+      : analyzePriceBookWithOpenAI(text, clarification, timeoutMs);
+  };
   try {
     return await read();
   } catch (err) {
     if (isModelQuotaError(err) || !isTimeoutError(err)) throw err;
+    if (deadline - Date.now() < 10000) throw err;
     return await read();
   }
 }
@@ -365,6 +387,7 @@ async function readPriceBookWithModel(
 async function analyzePriceBookWithOpenAI(
   text: string,
   clarification: PriceBookClarificationMessage[],
+  timeoutMs: number,
 ): Promise<string> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return "";
@@ -385,7 +408,7 @@ async function analyzePriceBookWithOpenAI(
         },
       ],
     }),
-    signal: AbortSignal.timeout(PRICE_BOOK_GEMINI_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   await throwIfModelFailed(response, "OpenAI");
   const data = (await response.json()) as {
@@ -398,6 +421,7 @@ export async function analyzePriceBookText(
   text: string,
   method = "text",
   clarification: PriceBookClarificationMessage[] = [],
+  deadline = routeDeadline(),
 ): Promise<PriceBookAnalysis> {
   if (!text.trim()) {
     return {
@@ -424,7 +448,7 @@ export async function analyzePriceBookText(
   const groundedSource = clarificationContext(text, clarification);
 
   try {
-    const raw = await readPriceBookWithModel(text, clarification);
+    const raw = await readPriceBookWithModel(text, clarification, deadline);
     if (!raw.trim()) {
       return {
         items: [],
@@ -465,12 +489,15 @@ export async function ingestPriceBookFile(opts: {
   fileName: string;
   mimeType: string;
   clarification?: PriceBookClarificationMessage[];
+  deadline?: number;
 }): Promise<IngestResult> {
+  const deadline = opts.deadline ?? routeDeadline();
   const extracted = await extractUploadText(opts);
   const analyzed = await analyzePriceBookText(
     extracted.text,
     extracted.method,
     opts.clarification ?? [],
+    deadline,
   );
 
   return {

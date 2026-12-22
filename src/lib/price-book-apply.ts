@@ -1,6 +1,7 @@
 import { emailOwnerPriceBookUpdate } from "./email";
 import { fetchGoogleSource } from "./google-drive";
 import { ingestPriceBookFile } from "./ingest";
+import { PRICE_BOOK_ROUTE_BUDGET_MS } from "./model-provider";
 import { ownerPriceSources } from "./owner-setup";
 import {
   ensureSources,
@@ -30,20 +31,24 @@ async function sourceFromBuffer(opts: {
   url?: string;
   existingId?: string;
   clarification?: StoreShape["priceBookClarification"];
+  deadline?: number;
 }): Promise<{
   source: PriceBookSource;
   warnings: string[];
   confident: boolean;
   questions: string[];
 }> {
+  const deadline = opts.deadline ?? Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
+  const remaining = Math.max(1000, deadline - Date.now());
   const result = await withTimeout(
     ingestPriceBookFile({
       buffer: opts.buffer,
       fileName: opts.fileName,
       mimeType: opts.mimeType,
       clarification: opts.clarification,
+      deadline,
     }),
-    110000,
+    remaining,
     `${opts.fileName} took too long to read.`,
   );
 
@@ -121,6 +126,7 @@ export async function addUploadedFiles(
   const questions: string[] = [];
   const current = ensureSources(await readStore());
   const sources = [...current.priceBookSources];
+  const deadline = Date.now() + PRICE_BOOK_ROUTE_BUDGET_MS;
   let savedAny = false;
   let allConfident = true;
 
@@ -130,6 +136,7 @@ export async function addUploadedFiles(
         ...file,
         kind: "upload",
         clarification: current.priceBookClarification,
+        deadline,
       });
       warnings.push(...ingested.warnings);
       questions.push(...ingested.questions);
