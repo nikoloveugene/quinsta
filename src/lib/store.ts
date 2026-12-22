@@ -48,6 +48,8 @@ function defaultStore(): StoreShape {
     priceBookSources: [],
     manualPriceItems: [],
     removedPriceSkus: [],
+    priceBookClarification: [],
+    priceBookClarificationPending: false,
     quotes: [],
     emails: [],
   };
@@ -108,6 +110,11 @@ function mergeStore(parsed: Partial<StoreShape>): StoreShape {
     priceBookSources: parsed.priceBookSources ?? defaults.priceBookSources,
     manualPriceItems: parsed.manualPriceItems ?? defaults.manualPriceItems,
     removedPriceSkus: parsed.removedPriceSkus ?? defaults.removedPriceSkus,
+    priceBookClarification:
+      parsed.priceBookClarification ?? defaults.priceBookClarification,
+    priceBookClarificationPending: Boolean(
+      parsed.priceBookClarificationPending,
+    ),
     quotes: parsed.quotes ?? defaults.quotes,
     emails: parsed.emails ?? defaults.emails,
   };

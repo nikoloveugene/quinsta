@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { addUploadedFiles } from "@/lib/price-book-apply";
+import { clarificationState } from "@/lib/price-book-clarify";
 import { isModelQuotaError } from "@/lib/model-provider";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { publicUploadError } from "@/lib/pdf-dom-polyfill";
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
       settings: result.store.settings,
       warnings: result.warnings,
       message: result.message,
+      clarification: clarificationState(result.store),
     });
   } catch (err) {
     return NextResponse.json(

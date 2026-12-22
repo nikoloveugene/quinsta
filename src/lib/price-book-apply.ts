@@ -1,6 +1,7 @@
 import { emailOwnerPriceBookUpdate } from "./email";
 import { fetchGoogleSource } from "./google-drive";
 import { ingestPriceBookFile } from "./ingest";
+import { ownerPriceSources } from "./owner-setup";
 import {
   ensureSources,
   hashContent,
@@ -28,12 +29,19 @@ async function sourceFromBuffer(opts: {
   kind: PriceBookSource["kind"];
   url?: string;
   existingId?: string;
-}): Promise<{ source: PriceBookSource; warnings: string[] }> {
+  clarification?: StoreShape["priceBookClarification"];
+}): Promise<{
+  source: PriceBookSource;
+  warnings: string[];
+  confident: boolean;
+  questions: string[];
+}> {
   const result = await withTimeout(
     ingestPriceBookFile({
       buffer: opts.buffer,
       fileName: opts.fileName,
       mimeType: opts.mimeType,
+      clarification: opts.clarification,
     }),
     35000,
     `${opts.fileName} took too long to read.`,
@@ -41,6 +49,8 @@ async function sourceFromBuffer(opts: {
 
   return {
     warnings: result.warnings,
+    confident: result.confident,
+    questions: result.questions,
     source: {
       id: opts.existingId || newSourceId(),
       name: result.source,
@@ -49,7 +59,7 @@ async function sourceFromBuffer(opts: {
       url: opts.url,
       contentHash: hashContent(opts.buffer),
       extractedText: result.raw,
-      items: result.items,
+      items: result.confident ? result.items : [],
       updatedAt: new Date().toISOString(),
       lastCheckedAt: new Date().toISOString(),
     },
@@ -78,23 +88,56 @@ async function notifyOwner(
   });
 }
 
+function pendingClarification(
+  current: StoreShape,
+  questions: string[],
+  warnings: string[],
+): Pick<StoreShape, "priceBookClarification" | "priceBookClarificationPending"> {
+  const extra = (questions.length > 0 ? questions : warnings)
+    .map((content) => content.trim())
+    .filter(Boolean)
+    .map((content) => ({ role: "assistant" as const, content }));
+  return {
+    priceBookClarification: [
+      ...(current.priceBookClarification ?? []),
+      ...extra,
+    ].slice(-40),
+    priceBookClarificationPending: true,
+  };
+}
+
+function ownerSourcesConfident(sources: PriceBookSource[]): boolean {
+  const ownerSources = ownerPriceSources(sources);
+  return (
+    ownerSources.length > 0 &&
+    ownerSources.every((source) => source.items.length > 0)
+  );
+}
+
 export async function addUploadedFiles(
   files: { buffer: Buffer; fileName: string; mimeType: string }[],
 ): Promise<ApplyResult> {
   const warnings: string[] = [];
+  const questions: string[] = [];
   const current = ensureSources(await readStore());
   const sources = [...current.priceBookSources];
+  let savedAny = false;
+  let allConfident = true;
 
   for (const file of files) {
     try {
       const ingested = await sourceFromBuffer({
         ...file,
         kind: "upload",
+        clarification: current.priceBookClarification,
       });
       warnings.push(...ingested.warnings);
-      if (ingested.source.items.length === 0) {
+      questions.push(...ingested.questions);
+      savedAny = true;
+      if (!ingested.confident) {
+        allConfident = false;
         warnings.push(
-          `No priced items found in ${file.fileName}. The file was kept as a source.`,
+          `AI is not confident about ${file.fileName}. The file was kept, and the price book was not updated from mapped file rows.`,
         );
       }
       const existingIndex = sources.findIndex(
@@ -110,6 +153,7 @@ export async function addUploadedFiles(
         sources.push(ingested.source);
       }
     } catch (err) {
+      allConfident = false;
       warnings.push(
         err instanceof Error
           ? err.message
@@ -118,17 +162,34 @@ export async function addUploadedFiles(
     }
   }
 
-  const next = applyRebuild({
-    ...current,
-    priceBookSources: sources,
-  });
-
-  if (next.priceBook.length === 0) {
+  if (!savedAny) {
     throw new Error(
       warnings[0] ||
-        "No priced items found in those files. Try Excel, CSV, PDF, or a clearer photo.",
+        "Could not read those files. Try Excel, CSV, PDF, or a clearer photo.",
     );
   }
+
+  if (!allConfident || !ownerSourcesConfident(sources)) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: sources,
+      ...pendingClarification(current, questions, warnings),
+    }));
+    return {
+      store,
+      warnings,
+      changed: true,
+      message:
+        "The source file was kept. Quinsta needs a clearer reading before it writes the price book.",
+    };
+  }
+
+  const next = applyRebuild({
+    ...current,
+    priceBookSources: ownerPriceSources(sources),
+    priceBookClarification: [],
+    priceBookClarificationPending: false,
+  });
 
   const store = await updateStore(() => next);
   await notifyOwner(
@@ -153,16 +214,37 @@ export async function addDriveLink(url: string): Promise<ApplyResult> {
     mimeType: fetched.mimeType,
     kind: "drive",
     url: fetched.sourceUrl,
+    clarification: current.priceBookClarification,
   });
 
   const sources = current.priceBookSources.filter(
     (source) => source.url !== fetched.sourceUrl,
   );
   sources.push(ingested.source);
+  if (!ingested.confident) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: sources,
+      ...pendingClarification(
+        current,
+        ingested.questions,
+        ingested.warnings,
+      ),
+    }));
+    return {
+      store,
+      warnings: ingested.warnings,
+      changed: true,
+      message:
+        "The source file was kept. Quinsta needs a clearer reading before it writes the price book.",
+    };
+  }
   const store = await updateStore(() =>
     applyRebuild({
       ...current,
-      priceBookSources: sources,
+      priceBookSources: ownerPriceSources(sources),
+      priceBookClarification: [],
+      priceBookClarificationPending: false,
     }),
   );
   await notifyOwner(
@@ -181,7 +263,9 @@ export async function addDriveLink(url: string): Promise<ApplyResult> {
 export async function syncDriveSources(): Promise<ApplyResult> {
   const current = ensureSources(await readStore());
   const warnings: string[] = [];
+  const questions: string[] = [];
   let changed = false;
+  let allConfident = true;
   const sources: PriceBookSource[] = [];
 
   for (const source of current.priceBookSources) {
@@ -209,10 +293,13 @@ export async function syncDriveSources(): Promise<ApplyResult> {
         kind: "drive",
         url: source.url,
         existingId: source.id,
+        clarification: current.priceBookClarification,
       });
       warnings.push(...ingested.warnings);
+      questions.push(...ingested.questions);
       sources.push(ingested.source);
       changed = true;
+      if (!ingested.confident) allConfident = false;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not refresh that Google file.";
@@ -222,12 +309,33 @@ export async function syncDriveSources(): Promise<ApplyResult> {
         lastCheckedAt: new Date().toISOString(),
         error: message,
       });
+      allConfident = false;
     }
+  }
+
+  if (changed && !allConfident) {
+    const store = await updateStore(() => ({
+      ...current,
+      priceBookSources: sources,
+      ...pendingClarification(current, questions, warnings),
+    }));
+    return {
+      store,
+      warnings,
+      changed: true,
+      message:
+        "A source file changed. Quinsta needs a clearer reading before it writes the price book.",
+    };
   }
 
   const store = await updateStore(() =>
     changed
-      ? applyRebuild({ ...current, priceBookSources: sources })
+      ? applyRebuild({
+          ...current,
+          priceBookSources: sources,
+          priceBookClarification: [],
+          priceBookClarificationPending: false,
+        })
       : { ...current, priceBookSources: sources },
   );
 

@@ -12,6 +12,7 @@ import {
 } from "@/lib/price-book-rebuild";
 import { modelKeyAvailable } from "@/lib/model-provider";
 import { ownerSetupState } from "@/lib/owner-setup";
+import { clarificationState } from "@/lib/price-book-clarify";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { SAMPLE_PRICE_BOOK_SOURCE, readStore, updateStore } from "@/lib/store";
 import type { PriceItem } from "@/lib/types";
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
     settings: store.settings,
     modelAvailable: modelKeyAvailable(),
     setup: ownerSetupState(store),
+    clarification: clarificationState(store),
   });
 }
 
@@ -79,6 +81,8 @@ export async function PUT(request: Request) {
         priceBookSources: [],
         manualPriceItems: [],
         removedPriceSkus: [],
+        priceBookClarification: [],
+        priceBookClarificationPending: false,
         settings: {
           ...current.settings,
           instructions: DEFAULT_SETTINGS.instructions,
@@ -158,5 +162,6 @@ export async function PUT(request: Request) {
     sources: store.priceBookSources,
     settings: store.settings,
     setup: ownerSetupState(store),
+    clarification: clarificationState(store),
   });
 }

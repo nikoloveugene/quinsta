@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AdminNav } from "@/components/AdminNav";
+import {
+  PriceBookClarifyChat,
+  type PriceBookClarificationState,
+} from "@/components/PriceBookClarifyChat";
 import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
 
@@ -64,6 +68,8 @@ export default function PriceBookPage() {
   const [quoteTemplateAnalyzed, setQuoteTemplateAnalyzed] = useState(false);
   const [quoteTemplateLimit, setQuoteTemplateLimit] = useState("");
   const [modelAvailable, setModelAvailable] = useState(false);
+  const [clarification, setClarification] =
+    useState<PriceBookClarificationState | null>(null);
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
   const [templateDragOver, setTemplateDragOver] = useState(false);
   const [listReveal, setListReveal] = useState(0);
@@ -110,6 +116,7 @@ export default function PriceBookPage() {
         sources?: PriceBookSource[];
         settings: BusinessSettings;
         modelAvailable?: boolean;
+        clarification?: PriceBookClarificationState;
       };
       if (!response.ok) throw new Error("Could not load price book.");
       setItems(data.items);
@@ -120,6 +127,7 @@ export default function PriceBookPage() {
       setInstructionsDraft(data.settings.instructions);
       setQuoteTemplateSource(data.settings.quoteTemplateSource || "");
       setModelAvailable(Boolean(data.modelAvailable));
+      setClarification(data.clarification ?? null);
       const templateStatus = quoteTemplateStatus(data.settings.quoteTemplate);
       setQuoteTemplateAnalyzed(templateStatus.analyzed);
       setQuoteTemplateLimit(templateStatus.limit);
@@ -154,6 +162,7 @@ export default function PriceBookPage() {
               sources: data.sources,
               warnings: data.warnings,
               message: data.message,
+              clarification: data.clarification,
             });
           }
         })
@@ -282,12 +291,14 @@ export default function PriceBookPage() {
     sources?: PriceBookSource[];
     warnings?: string[];
     message?: string;
+    clarification?: PriceBookClarificationState;
   }) {
     setItems(data.items);
     savedItemsRef.current = JSON.stringify(data.items);
     setLastSource(data.source || null);
     setSources(data.sources ?? []);
     setWarnings(data.warnings ?? []);
+    if (data.clarification) setClarification(data.clarification);
     setEditingIndex(null);
     setDraft(null);
     setListReveal((current) => current + 1);
@@ -304,6 +315,7 @@ export default function PriceBookPage() {
         message?: string;
         error?: string;
         changed?: boolean;
+        clarification?: PriceBookClarificationState;
       };
     } catch {
       throw new Error("Upload failed. Try another file.");
@@ -336,6 +348,7 @@ export default function PriceBookPage() {
         sources: data.sources,
         warnings: data.warnings,
         message: data.message,
+        clarification: data.clarification,
       });
     } catch (err) {
       setError(
@@ -773,6 +786,28 @@ export default function PriceBookPage() {
                 </div>
               </div>
             </section>
+
+            <div
+              className={sourcesReady ? "order-3" : "order-1"}
+            >
+              <PriceBookClarifyChat
+                clarification={clarification}
+                onAnswered={(data) => {
+                  if (Array.isArray(data.items)) {
+                    applyPriceBookResponse({
+                      items: data.items as PriceItem[],
+                      source: data.source,
+                      sources: data.sources as PriceBookSource[] | undefined,
+                      warnings: data.warnings,
+                      message: data.message,
+                      clarification: data.clarification,
+                    });
+                  } else if (data.clarification) {
+                    setClarification(data.clarification);
+                  }
+                }}
+              />
+            </div>
 
             {warnings.length > 0 && (
               <div

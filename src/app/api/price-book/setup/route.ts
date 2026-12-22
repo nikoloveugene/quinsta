@@ -1,24 +1,38 @@
 import { NextResponse } from "next/server";
-import { analyzePriceBookText } from "@/lib/ingest";
+import { isModelQuotaError } from "@/lib/model-provider";
 import { ownerFilesReady, ownerSetupState } from "@/lib/owner-setup";
-import { isUsablePriceItem } from "@/lib/price-book-parse";
-import { rebuildPriceBook } from "@/lib/price-book-rebuild";
+import {
+  clarificationState,
+  generatePriceBookFromSources,
+} from "@/lib/price-book-clarify";
 import { resetOwnerSetup } from "@/lib/reset-owner-setup";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 import { readStore, updateStore } from "@/lib/store";
-import type { PriceBookSource } from "@/lib/types";
+
+export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   const denied = await refuseUnverified(request);
   if (denied) return denied;
 
-  const store = await readStore();
-  return NextResponse.json({
-    setup: ownerSetupState(store),
-    items: store.priceBook,
-    settings: store.settings,
-  });
+  try {
+    const store = await readStore();
+    return NextResponse.json({
+      setup: ownerSetupState(store),
+      items: store.priceBook,
+      settings: store.settings,
+      clarification: clarificationState(store),
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Could not load setup.",
+      },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -28,6 +42,25 @@ export async function POST(request: Request) {
   const blocked = refuseCrossSiteWrite(request);
   if (blocked) return blocked;
 
+  try {
+    return await handleSetupPost(request);
+  } catch (err) {
+    if (isModelQuotaError(err)) {
+      return NextResponse.json({ error: err.message }, { status: 429 });
+    }
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not save that setup step.",
+      },
+      { status: 500 },
+    );
+  }
+}
+
+async function handleSetupPost(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     action?: string;
     instructions?: string;
@@ -89,48 +122,34 @@ export async function POST(request: Request) {
       );
     }
 
-    const sources = current.priceBookSources.filter(
-      (source) => source.kind !== "sample",
-    );
-    const analyzedSources: PriceBookSource[] = [];
-    for (const source of sources) {
-      const analyzed = await analyzePriceBookText(
-        source.extractedText,
-        source.mimeType || "text",
-      );
-      analyzedSources.push({
-        ...source,
-        items: analyzed.items.filter(isUsablePriceItem),
+    try {
+      const result = await generatePriceBookFromSources();
+      const store = result.store;
+      return NextResponse.json({
+        setup: ownerSetupState(store),
+        items: store.priceBook,
+        source: store.priceBookSource,
+        sources: store.priceBookSources,
+        settings: store.settings,
+        warnings: result.warnings,
+        confident: result.confident,
+        questions: result.questions,
+        clarification: clarificationState(store),
       });
-    }
-
-    const store = await updateStore((raw) => {
-      const rebuilt = rebuildPriceBook({
-        ...raw,
-        priceBookSources: analyzedSources,
-      });
-      return {
-        ...raw,
-        priceBookSources: analyzedSources,
-        priceBook: rebuilt.items.filter(isUsablePriceItem),
-        priceBookRaw: rebuilt.raw,
-        priceBookSource: rebuilt.source,
-        settings: {
-          ...raw.settings,
-          ownerSetupComplete: true,
-          instructionsReady: true,
-          setupWelcomeSeen: true,
+    } catch (err) {
+      if (isModelQuotaError(err)) {
+        return NextResponse.json({ error: err.message }, { status: 429 });
+      }
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not generate the price book.",
         },
-      };
-    });
-
-    return NextResponse.json({
-      setup: ownerSetupState(store),
-      items: store.priceBook,
-      source: store.priceBookSource,
-      sources: store.priceBookSources,
-      settings: store.settings,
-    });
+        { status: 500 },
+      );
+    }
   }
 
   return NextResponse.json({ error: "Unknown setup action." }, { status: 400 });

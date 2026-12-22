@@ -1,0 +1,280 @@
+import { analyzePriceBookText, NO_MODEL_WARNING } from "./ingest";
+import { isModelQuotaError, modelKeyAvailable } from "./model-provider";
+import { ownerPriceSources } from "./owner-setup";
+import { isUsablePriceItem } from "./price-book-parse";
+import { rebuildPriceBook } from "./price-book-rebuild";
+import { readStore, updateStore } from "./store";
+import type {
+  PriceBookClarificationMessage,
+  PriceBookSource,
+  StoreShape,
+} from "./types";
+
+export const MAX_CLARIFICATION_MESSAGES = 40;
+
+export type ClarifyResult = {
+  store: StoreShape;
+  warnings: string[];
+  confident: boolean;
+  questions: string[];
+};
+
+function clipMessages(
+  messages: PriceBookClarificationMessage[],
+): PriceBookClarificationMessage[] {
+  return messages.slice(-MAX_CLARIFICATION_MESSAGES);
+}
+
+function assistantMessages(questions: string[], warnings: string[]): PriceBookClarificationMessage[] {
+  const lines = questions.length > 0 ? questions : warnings;
+  return lines
+    .map((content) => content.trim())
+    .filter(Boolean)
+    .map((content) => ({ role: "assistant" as const, content }));
+}
+
+export function clarificationState(store: StoreShape): {
+  pending: boolean;
+  messages: PriceBookClarificationMessage[];
+  modelAvailable: boolean;
+} {
+  return {
+    pending: Boolean(store.priceBookClarificationPending),
+    messages: store.priceBookClarification ?? [],
+    modelAvailable: modelKeyAvailable(),
+  };
+}
+
+export async function reanalyzeOwnerSources(
+  store: StoreShape,
+  clarification: PriceBookClarificationMessage[],
+): Promise<{
+  sources: PriceBookSource[];
+  warnings: string[];
+  confident: boolean;
+  questions: string[];
+}> {
+  const warnings: string[] = [];
+  const questions: string[] = [];
+  const sources: PriceBookSource[] = [];
+  let confident = true;
+  const ownerSources = ownerPriceSources(store.priceBookSources);
+
+  if (ownerSources.length === 0) {
+    return {
+      sources: store.priceBookSources,
+      warnings: ["Add a pricing source file first."],
+      confident: false,
+      questions: [],
+    };
+  }
+
+  for (const source of store.priceBookSources) {
+    if (source.kind === "sample") {
+      sources.push(source);
+      continue;
+    }
+    try {
+      const analyzed = await analyzePriceBookText(
+        source.extractedText,
+        source.mimeType || "text",
+        clarification,
+      );
+      warnings.push(...analyzed.warnings);
+      if (!analyzed.confident) {
+        confident = false;
+        questions.push(...analyzed.questions);
+        sources.push({ ...source, items: [] });
+      } else {
+        sources.push({
+          ...source,
+          items: analyzed.items.filter(isUsablePriceItem),
+        });
+      }
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
+      confident = false;
+      const message =
+        err instanceof Error
+          ? err.message
+          : `Could not read ${source.name}.`;
+      warnings.push(message);
+      sources.push({ ...source, items: [] });
+    }
+  }
+
+  if (!confident && questions.length === 0 && modelKeyAvailable()) {
+    questions.push(
+      "Some prices or services in this file are unclear. Which items and prices should go in the price book?",
+    );
+  }
+
+  return {
+    sources,
+    warnings: [...new Set(warnings)],
+    confident,
+    questions: [...new Set(questions)],
+  };
+}
+
+function applyConfidentBook(
+  store: StoreShape,
+  sources: PriceBookSource[],
+  completeSetup: boolean,
+): StoreShape {
+  const ownerSources = ownerPriceSources(sources);
+  const rebuilt = rebuildPriceBook({
+    ...store,
+    priceBookSources: ownerSources,
+  });
+  return {
+    ...store,
+    priceBookSources: ownerSources,
+    priceBook: rebuilt.items.filter(isUsablePriceItem),
+    priceBookRaw: rebuilt.raw,
+    priceBookSource: rebuilt.source,
+    priceBookClarification: [],
+    priceBookClarificationPending: false,
+    settings: completeSetup
+      ? {
+          ...store.settings,
+          ownerSetupComplete: true,
+          instructionsReady: true,
+          setupWelcomeSeen: true,
+        }
+      : store.settings,
+  };
+}
+
+function applyPendingClarification(
+  store: StoreShape,
+  sources: PriceBookSource[],
+  messages: PriceBookClarificationMessage[],
+): StoreShape {
+  return {
+    ...store,
+    priceBookSources: sources,
+    priceBookClarification: clipMessages(messages),
+    priceBookClarificationPending: true,
+  };
+}
+
+function appendUniqueAssistantMessages(
+  existing: PriceBookClarificationMessage[],
+  questions: string[],
+  warnings: string[],
+): PriceBookClarificationMessage[] {
+  const seen = new Set(existing.map((message) => message.content));
+  const extra = assistantMessages(questions, warnings).filter(
+    (message) => !seen.has(message.content),
+  );
+  return [...existing, ...extra];
+}
+
+export async function generatePriceBookFromSources(): Promise<ClarifyResult> {
+  const current = await readStore();
+  const clarification = current.priceBookClarification ?? [];
+  const analyzed = await reanalyzeOwnerSources(current, clarification);
+
+  if (!analyzed.confident) {
+    const messages = appendUniqueAssistantMessages(
+      clarification,
+      analyzed.questions,
+      analyzed.warnings,
+    );
+    const store = await updateStore(() =>
+      applyPendingClarification(
+        {
+          ...current,
+          settings: {
+            ...current.settings,
+            ownerSetupComplete: false,
+          },
+        },
+        analyzed.sources,
+        messages,
+      ),
+    );
+    return {
+      store,
+      warnings: analyzed.warnings,
+      confident: false,
+      questions: analyzed.questions,
+    };
+  }
+
+  const store = await updateStore(() =>
+    applyConfidentBook(current, analyzed.sources, true),
+  );
+  return {
+    store,
+    warnings: analyzed.warnings,
+    confident: true,
+    questions: [],
+  };
+}
+
+export async function answerPriceBookClarification(
+  message: string,
+): Promise<ClarifyResult> {
+  const current = await readStore();
+  const ownerMessage: PriceBookClarificationMessage = {
+    role: "owner",
+    content: message,
+  };
+  const clarification = clipMessages([
+    ...(current.priceBookClarification ?? []),
+    ownerMessage,
+  ]);
+
+  if (!modelKeyAvailable()) {
+    const store = await updateStore(() =>
+      applyPendingClarification(current, current.priceBookSources, [
+        ...clarification,
+        { role: "assistant", content: NO_MODEL_WARNING },
+      ]),
+    );
+    return {
+      store,
+      warnings: [NO_MODEL_WARNING],
+      confident: false,
+      questions: [],
+    };
+  }
+
+  const analyzed = await reanalyzeOwnerSources(current, clarification);
+  if (!analyzed.confident) {
+    const store = await updateStore(() =>
+      applyPendingClarification(current, analyzed.sources, [
+        ...clarification,
+        ...assistantMessages(analyzed.questions, analyzed.warnings),
+      ]),
+    );
+    return {
+      store,
+      warnings: analyzed.warnings,
+      confident: false,
+      questions: analyzed.questions,
+    };
+  }
+
+  const setupReady =
+    Boolean(current.settings.instructions.trim()) &&
+    Boolean(current.settings.quoteTemplateSource.trim()) &&
+    ownerPriceSources(analyzed.sources).length > 0;
+  const store = await updateStore(() =>
+    applyConfidentBook(
+      current,
+      analyzed.sources,
+      setupReady && !current.settings.ownerSetupComplete
+        ? true
+        : current.settings.ownerSetupComplete,
+    ),
+  );
+  return {
+    store,
+    warnings: analyzed.warnings,
+    confident: true,
+    questions: [],
+  };
+}

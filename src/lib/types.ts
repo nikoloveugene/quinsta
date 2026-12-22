@@ -51,6 +51,11 @@ export type ConversationMessage = {
   content: string;
 };
 
+export type PriceBookClarificationMessage = {
+  role: "assistant" | "owner";
+  content: string;
+};
+
 export type QuoteStatus = "pending_approval" | "approved" | "rejected" | "sent";
 
 export type Quote = {
@@ -92,6 +97,8 @@ export type StoreShape = {
   priceBookSources: PriceBookSource[];
   manualPriceItems: PriceItem[];
   removedPriceSkus: string[];
+  priceBookClarification: PriceBookClarificationMessage[];
+  priceBookClarificationPending: boolean;
   quotes: Quote[];
   emails: EmailRecord[];
 };

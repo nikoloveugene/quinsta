@@ -2,10 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  PriceBookClarifyChat,
+  type PriceBookClarificationState,
+} from "@/components/PriceBookClarifyChat";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { money } from "@/lib/format";
 import type { OwnerSetupState, OwnerSetupStep } from "@/lib/owner-setup";
 import { DEFAULT_SETTINGS } from "@/lib/seed";
+import { readApiJson } from "@/lib/read-api-json";
 import type { PriceItem } from "@/lib/types";
 
 const STEPS: { id: Exclude<OwnerSetupStep, "generate">; title: string }[] = [
@@ -69,6 +74,8 @@ export function OwnerSetup({
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [modelAvailable, setModelAvailable] = useState(initialModelAvailable);
+  const [clarification, setClarification] =
+    useState<PriceBookClarificationState | null>(null);
   const quoteInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -76,20 +83,25 @@ export function OwnerSetup({
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/price-book", { cache: "no-store" });
-      const data = (await response.json()) as {
+      const response = await fetch("/api/price-book", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      const data = await readApiJson<{
         items?: PriceItem[];
         modelAvailable?: boolean;
         setup?: OwnerSetupState;
         settings?: { instructions?: string };
+        clarification?: PriceBookClarificationState;
         error?: string;
-      };
+      }>(response, "Could not load setup.");
       if (!response.ok || !data.setup) {
         throw new Error("Could not load setup.");
       }
       setSetup(data.setup);
       setItems(data.items ?? []);
       setModelAvailable(Boolean(data.modelAvailable));
+      setClarification(data.clarification ?? null);
       setInstructions(
         defaultInstructions(data.setup.instructions || data.settings?.instructions),
       );
@@ -108,25 +120,29 @@ export function OwnerSetup({
   }
 
   useEffect(() => {
-    if (!initialSetup) void load();
+    void load(Boolean(initialSetup));
   }, [initialSetup]);
 
   async function postSetup(body: Record<string, string>) {
     const response = await fetch("/api/price-book/setup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
       body: JSON.stringify(body),
     });
-    const data = (await response.json()) as {
+    const data = await readApiJson<{
       error?: string;
       setup?: OwnerSetupState;
       items?: PriceItem[];
-    };
+      clarification?: PriceBookClarificationState;
+      confident?: boolean;
+    }>(response, "Could not save that step.");
     if (!response.ok || !data.setup) {
       throw new Error(data.error || "Could not save that step.");
     }
     setSetup(data.setup);
     if (data.items) setItems(data.items);
+    if (data.clarification) setClarification(data.clarification);
     return data;
   }
 
@@ -150,7 +166,11 @@ export function OwnerSetup({
     try {
       const data = await postSetup({ action: "generate" });
       setItems(data.items ?? []);
-      setPhase("ready");
+      if (data.setup?.complete && data.confident !== false) {
+        setPhase("ready");
+      } else {
+        setPhase("guide");
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not generate the price book.",
@@ -190,9 +210,13 @@ export function OwnerSetup({
       body.append("file", file);
       const response = await fetch("/api/price-book/quote-template", {
         method: "POST",
+        credentials: "same-origin",
         body,
       });
-      const data = (await response.json()) as { error?: string };
+      const data = await readApiJson<{ error?: string }>(
+        response,
+        "Could not read that quote file.",
+      );
       if (!response.ok) throw new Error(data.error || "Could not read that quote file.");
       await load(true);
       setPhase("guide");
@@ -205,9 +229,16 @@ export function OwnerSetup({
   }
 
   async function refreshSetup() {
-    const refreshed = await fetch("/api/price-book", { cache: "no-store" });
-    const next = (await refreshed.json()) as { setup?: OwnerSetupState };
+    const refreshed = await fetch("/api/price-book", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const next = await readApiJson<{
+      setup?: OwnerSetupState;
+      clarification?: PriceBookClarificationState;
+    }>(refreshed, "Could not refresh setup.");
     if (next.setup) setSetup(next.setup);
+    if (next.clarification) setClarification(next.clarification);
     return next.setup;
   }
 
@@ -221,9 +252,13 @@ export function OwnerSetup({
       for (const file of files) body.append("file", file);
       const response = await fetch("/api/price-book/upload", {
         method: "POST",
+        credentials: "same-origin",
         body,
       });
-      const data = (await response.json()) as { error?: string };
+      const data = await readApiJson<{ error?: string }>(
+        response,
+        "Upload failed.",
+      );
       if (!response.ok) throw new Error(data.error || "Upload failed.");
       await maybeGenerate(await refreshSetup());
     } catch (err) {
@@ -467,6 +502,24 @@ export function OwnerSetup({
                       Building your price book list…
                     </p>
                   ) : null}
+                </div>
+                <div className="mt-6">
+                  <PriceBookClarifyChat
+                    clarification={clarification}
+                    onAnswered={(data) => {
+                      if (data.clarification) {
+                        setClarification(data.clarification);
+                      }
+                      if (Array.isArray(data.items)) {
+                        setItems(data.items as PriceItem[]);
+                      }
+                      const nextSetup = data.setup as OwnerSetupState | undefined;
+                      if (nextSetup) {
+                        setSetup(nextSetup);
+                        if (nextSetup.complete) setPhase("ready");
+                      }
+                    }}
+                  />
                 </div>
               </section>
             ) : null}

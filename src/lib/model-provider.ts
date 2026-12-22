@@ -206,6 +206,7 @@ export async function generateGeminiText(opts: {
           ? { responseMimeType: "application/json" }
           : undefined,
       }),
+      signal: AbortSignal.timeout(25000),
     },
   );
   await throwIfGeminiFailed(response, model);

@@ -6,6 +6,8 @@ export function resetOwnerSetup(store: StoreShape): StoreShape {
     ...store,
     priceBookSource: SAMPLE_PRICE_BOOK_SOURCE,
     priceBookSources: [],
+    priceBookClarification: [],
+    priceBookClarificationPending: false,
     settings: {
       ...store.settings,
       quoteTemplate: "",

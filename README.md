@@ -9,7 +9,7 @@ The same page is reached two ways:
 
 If the price book cannot price the job, Quinsta does not invent a number.
 
-The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) so the customer page can quote immediately. That is example data, not the product category. The first time an owner opens Admin, Quinsta shows a short welcome and a three-step setup: pricing source files, a quote template, and owner instructions. After those are added, it generates the price book list.
+The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) so the customer page can quote immediately. That is example data, not the product category. The first time an owner opens Admin, Quinsta shows a short welcome and a three-step setup: pricing source files, a quote template, and owner instructions. After those are added, it generates the price book list only when AI is confident the source prices are accurate.
 
 ## Stack
 
@@ -18,6 +18,7 @@ The seeded demo uses a **sample landscaping price book** (mow, mulch, cleanup) s
 - Durable store: **Vercel Blob** when `BLOB_READ_WRITE_TOKEN` is set; otherwise Postgres on the published Grok Build app, and local PGlite in `.pglite/`
 - Email: Resend when `RESEND_API_KEY` is set, otherwise mock inbox at `/admin/emails`
 - Quotes: Gemini when `GEMINI_API_KEY` is set, otherwise OpenAI or Anthropic, otherwise a deterministic mock grounded on the price book
+- Price book: AI reads uploaded pricing sources and writes the list only when it is confident the prices are clear. If the source is ambiguous, Quinsta asks follow-up questions in the owner setup chat and on the price book page. Mapped parser rows are not saved when the model is unsure, fails, or returns no priced items.
 - Quote example file: with a model key, the extracted quote text is sent to the model and later quotes follow that stored layout. Without a key, the file is kept and the page says AI did not analyze it.
 
 ## Run locally

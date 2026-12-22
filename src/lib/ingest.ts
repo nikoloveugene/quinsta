@@ -6,8 +6,8 @@ import {
   modelKeyAvailable,
   throwIfModelFailed,
 } from "./model-provider";
-import { isUsablePriceItem, parsePriceBookText } from "./price-book-parse";
-import type { PriceItem } from "./types";
+import { isUsablePriceItem } from "./price-book-parse";
+import type { PriceBookClarificationMessage, PriceItem } from "./types";
 
 export { classifyUpload, extractUploadText } from "./extract-upload-text";
 
@@ -17,7 +17,39 @@ export type IngestResult = {
   source: string;
   method: string;
   warnings: string[];
+  confident: boolean;
+  questions: string[];
 };
+
+export type PriceBookAnalysis = {
+  items: PriceItem[];
+  method: string;
+  warnings: string[];
+  confident: boolean;
+  questions: string[];
+};
+
+const NO_MODEL_WARNING =
+  "AI cannot read this source because no model key is set. The file was kept. The price book was not written from mapped file rows.";
+
+const MODEL_FAILED_QUESTION =
+  "AI could not finish reading this source. The file was kept, and the price book was not updated. Which items and prices should I use?";
+
+const UNCLEAR_QUESTION =
+  "Some prices or services in this file are unclear. Which items and prices should go in the price book?";
+
+const PRICE_BOOK_PROMPT = `You read a shop price source and decide whether you can build an accurate price book.
+
+Return JSON:
+{"confident":true,"questions":[],"items":[{"sku":"","name":"","category":"","unit":"","price":0,"keywords":[],"notes":""}]}
+
+Rules:
+- Set confident to true only when the source is clear and every price you return is accurate.
+- If anything is unclear, ambiguous, missing a price, or could be read more than one way, set confident to false, return follow-up questions for the shop owner, and return an empty items array.
+- Ask specific questions. Do not guess.
+- Only include items and prices that appear in the source or in the owner's answers.
+- Do not invent a price.
+- Skip headers, page markers, and lines with no price.`;
 
 function priceAppearsInSource(price: number, source: string): boolean {
   const compact = source.replace(/,/g, "");
@@ -53,19 +85,99 @@ function groundModelItems(items: unknown, source: string): PriceItem[] {
   });
 }
 
-async function analyzePriceBookWithGemini(text: string): Promise<PriceItem[]> {
-  const raw = await generateGeminiText({
-    json: true,
-    prompt: `Read this shop price source and convert every priced service into a price-book item. Keep the source names, units, and prices. Skip header rows, page markers, and lines with no price. Return JSON {"items":[{"sku":"","name":"","category":"","unit":"","price":0,"keywords":[],"notes":""}]}. Only include items and prices that appear in the source. Do not invent a price.\n\n${text}`,
-  });
-  const match = raw.match(/\{[\s\S]*\}/);
-  const parsed = JSON.parse(match?.[0] ?? "{}") as { items?: unknown };
-  return groundModelItems(parsed.items, text);
+function cleanQuestions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((question) => String(question ?? "").trim())
+    .filter(Boolean)
+    .slice(0, 8);
 }
 
-async function analyzePriceBookWithOpenAI(text: string): Promise<PriceItem[]> {
+export function clarificationContext(
+  text: string,
+  clarification: PriceBookClarificationMessage[] = [],
+): string {
+  const answers = clarification
+    .filter((message) => message.role === "owner")
+    .map((message) => message.content.trim())
+    .filter(Boolean);
+  if (answers.length === 0) return text;
+  return `${text}\n\nOwner answers:\n${answers.join("\n")}`;
+}
+
+export function interpretPriceBookModelReply(
+  raw: string,
+  source: string,
+): PriceBookAnalysis {
+  const match = raw.match(/\{[\s\S]*\}/);
+  let parsed: {
+    confident?: unknown;
+    questions?: unknown;
+    items?: unknown;
+  } = {};
+  try {
+    parsed = JSON.parse(match?.[0] ?? "{}") as typeof parsed;
+  } catch {
+    parsed = {};
+  }
+
+  const questions = cleanQuestions(parsed.questions);
+  const grounded = groundModelItems(parsed.items, source);
+  const confident = parsed.confident === true && questions.length === 0;
+
+  if (!confident || grounded.length === 0) {
+    return {
+      items: [],
+      method: "model",
+      warnings: [
+        "AI is not confident the source prices are clear. The price book was not written.",
+      ],
+      confident: false,
+      questions: questions.length > 0 ? questions : [UNCLEAR_QUESTION],
+    };
+  }
+
+  return {
+    items: grounded,
+    method: "model",
+    warnings: [],
+    confident: true,
+    questions: [],
+  };
+}
+
+function analysisPrompt(
+  text: string,
+  clarification: PriceBookClarificationMessage[],
+): string {
+  const history = clarification
+    .map((message) =>
+      message.role === "owner"
+        ? `Owner: ${message.content}`
+        : `Quinsta: ${message.content}`,
+    )
+    .join("\n");
+  return `${PRICE_BOOK_PROMPT}\n\nSource:\n${text}${
+    history ? `\n\nOwner setup chat:\n${history}` : ""
+  }`;
+}
+
+async function analyzePriceBookWithGemini(
+  text: string,
+  clarification: PriceBookClarificationMessage[],
+): Promise<string> {
+  return generateGeminiText({
+    json: true,
+    prompt: analysisPrompt(text, clarification),
+  });
+}
+
+async function analyzePriceBookWithOpenAI(
+  text: string,
+  clarification: PriceBookClarificationMessage[],
+): Promise<string> {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return [];
+  if (!apiKey) return "";
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -76,91 +188,98 @@ async function analyzePriceBookWithOpenAI(text: string): Promise<PriceItem[]> {
       model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
       response_format: { type: "json_object" },
       messages: [
+        { role: "system", content: PRICE_BOOK_PROMPT },
         {
-          role: "system",
-          content:
-            "Read the shop price source and convert every priced service into a price-book item. Keep source names, units, and prices. Skip headers and unpriced lines. Return JSON {\"items\":[{sku,name,category,unit,price,keywords,notes}]}. Only include items and prices that appear in the source. Do not invent a price.",
+          role: "user",
+          content: analysisPrompt(text, clarification),
         },
-        { role: "user", content: text },
       ],
     }),
+    signal: AbortSignal.timeout(25000),
   });
   await throwIfModelFailed(response, "OpenAI");
   const data = (await response.json()) as {
     choices: { message: { content: string } }[];
   };
-  const parsed = JSON.parse(data.choices[0]?.message?.content ?? "{}") as {
-    items?: unknown;
-  };
-  return groundModelItems(parsed.items, text);
+  return data.choices[0]?.message?.content ?? "";
 }
 
 export async function analyzePriceBookText(
   text: string,
   method = "text",
-): Promise<{ items: PriceItem[]; method: string; warnings: string[] }> {
-  const warnings: string[] = [];
-  const parsed = parsePriceBookText(text).filter(isUsablePriceItem);
-  let items = parsed;
-  let nextMethod = method;
-
-  if (text && modelKeyAvailable()) {
-    try {
-      const modeled = geminiApiKey()
-        ? await analyzePriceBookWithGemini(text)
-        : await analyzePriceBookWithOpenAI(text);
-      if (modeled.length > 0) {
-        items = modeled;
-        nextMethod = `${method}+model`;
-      } else if (parsed.length === 0) {
-        warnings.push(
-          "The model did not return priced items from that source.",
-        );
-        items = [];
-      } else {
-        warnings.push(
-          "The model did not return priced items. Used the mapped source rows instead.",
-        );
-      }
-    } catch (err) {
-      if (isModelQuotaError(err)) throw err;
-      if (parsed.length === 0) {
-        warnings.push(
-          "Price-book analysis could not use the model, and the source could not be mapped into priced items.",
-        );
-        items = [];
-      } else {
-        warnings.push(
-          "Price-book analysis could not use the model. Mapped prices from the file text instead.",
-        );
-        items = parsed;
-      }
-    }
+  clarification: PriceBookClarificationMessage[] = [],
+): Promise<PriceBookAnalysis> {
+  if (!text.trim()) {
+    return {
+      items: [],
+      method,
+      warnings: [
+        "Could not read text from that source. The file was kept. The price book was not written.",
+      ],
+      confident: false,
+      questions: [
+        "I could not read text from that file. Can you upload a clearer file, or type the items and prices?",
+      ],
+    };
   }
 
-  items = items.filter(isUsablePriceItem);
-  if (items.length === 0 && text) {
-    warnings.push(
-      "Could not map rows to prices. Check the preview and edit, or upload a clearer file.",
-    );
+  if (!modelKeyAvailable()) {
+    return {
+      items: [],
+      method,
+      warnings: [NO_MODEL_WARNING],
+      confident: false,
+      questions: [],
+    };
   }
 
-  return { items, method: nextMethod, warnings };
+  const groundedSource = clarificationContext(text, clarification);
+
+  try {
+    const raw = geminiApiKey()
+      ? await analyzePriceBookWithGemini(text, clarification)
+      : await analyzePriceBookWithOpenAI(text, clarification);
+    const interpreted = interpretPriceBookModelReply(raw, groundedSource);
+    return {
+      ...interpreted,
+      method: interpreted.confident ? `${method}+model` : method,
+    };
+  } catch (err) {
+    if (isModelQuotaError(err)) throw err;
+    return {
+      items: [],
+      method,
+      warnings: [
+        "Price-book analysis could not use the model. The price book was not written from mapped file rows.",
+      ],
+      confident: false,
+      questions: [MODEL_FAILED_QUESTION],
+    };
+  }
 }
 
 export async function ingestPriceBookFile(opts: {
   buffer: Buffer;
   fileName: string;
   mimeType: string;
+  clarification?: PriceBookClarificationMessage[];
 }): Promise<IngestResult> {
   const extracted = await extractUploadText(opts);
-  const analyzed = await analyzePriceBookText(extracted.text, extracted.method);
+  const analyzed = await analyzePriceBookText(
+    extracted.text,
+    extracted.method,
+    opts.clarification ?? [],
+  );
 
   return {
-    items: analyzed.items,
+    items: analyzed.confident ? analyzed.items : [],
     raw: extracted.text,
     source: opts.fileName,
     method: analyzed.method,
     warnings: [...extracted.warnings, ...analyzed.warnings],
+    confident: analyzed.confident,
+    questions: analyzed.questions,
   };
 }
+
+export { NO_MODEL_WARNING };

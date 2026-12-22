@@ -1,3 +1,4 @@
+import { isUsablePriceItem } from "./price-book-parse";
 import type { PriceBookSource, StoreShape } from "./types";
 
 export type OwnerSetupStep = "instructions" | "quote" | "files" | "generate";
@@ -12,6 +13,7 @@ export type OwnerSetupState = {
   quoteTemplateSource: string;
   fileNames: string[];
   instructions: string;
+  clarificationPending: boolean;
 };
 
 export function ownerPriceSources(
@@ -24,11 +26,19 @@ export function ownerFilesReady(store: StoreShape): boolean {
   return ownerPriceSources(store.priceBookSources).length > 0;
 }
 
+export function ownerSourcesHavePricedItems(store: StoreShape): boolean {
+  return ownerPriceSources(store.priceBookSources).some((source) =>
+    source.items.some(isUsablePriceItem),
+  );
+}
+
 export function inferredOwnerSetupComplete(store: StoreShape): boolean {
   return (
     Boolean(store.settings.instructions.trim()) &&
     Boolean(store.settings.quoteTemplateSource.trim()) &&
-    ownerFilesReady(store)
+    ownerFilesReady(store) &&
+    ownerSourcesHavePricedItems(store) &&
+    !store.priceBookClarificationPending
   );
 }
 
@@ -61,5 +71,6 @@ export function ownerSetupState(store: StoreShape): OwnerSetupState {
       (source) => source.name,
     ),
     instructions: store.settings.instructions || "",
+    clarificationPending: Boolean(store.priceBookClarificationPending),
   };
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { syncDriveSources } from "@/lib/price-book-apply";
+import { clarificationState } from "@/lib/price-book-clarify";
 import { refuseUnverified } from "@/lib/require-viewer";
 import { refuseCrossSiteWrite } from "@/lib/request-guard";
 
@@ -45,6 +46,7 @@ async function runSync() {
       warnings: result.warnings,
       changed: result.changed,
       message: result.message,
+      clarification: clarificationState(result.store),
     });
   } catch (err) {
     return NextResponse.json(
