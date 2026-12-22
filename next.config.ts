@@ -21,12 +21,7 @@ const nextConfig: NextConfig = {
       "./node_modules/pdf-parse/dist/**/*",
     ],
   },
-  allowedDevOrigins: [
-    "snowboard-dash-avoiding-headlines.trycloudflare.com",
-    "*.trycloudflare.com",
-    "127.0.0.1",
-    "localhost",
-  ],
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
 };
 
 export default nextConfig;
