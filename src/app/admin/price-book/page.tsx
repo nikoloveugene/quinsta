@@ -10,6 +10,7 @@ import type { BusinessSettings, PriceBookSource, PriceItem } from "@/lib/types";
 import { money } from "@/lib/format";
 import { readApiJson } from "@/lib/read-api-json";
 import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
+import { waitForPriceRead } from "@/lib/wait-for-price-read";
 
 function quoteTemplateStatus(raw: string | undefined): {
   analyzed: boolean;
@@ -383,19 +384,16 @@ export default function PriceBookPage() {
         if (!analyzed.ok || !next.items) {
           throw new Error(next.error || "Could not read the saved price file.");
         }
-        if (next.analysisPending) {
-          throw new Error(
-            next.message ||
-              "The file was saved. AI is still reading the prices. Try again.",
-          );
-        }
+        const finished = next.analysisPending
+          ? await waitForPriceRead(next)
+          : next;
         applyPriceBookResponse({
-          items: next.items,
-          source: next.source,
-          sources: next.sources,
+          items: finished.items ?? next.items,
+          source: finished.source || next.source,
+          sources: finished.sources ?? next.sources,
           warnings: next.warnings,
-          message: next.message,
-          clarification: next.clarification,
+          message: finished.message || next.message,
+          clarification: finished.clarification ?? next.clarification,
         });
       }
     } catch (err) {

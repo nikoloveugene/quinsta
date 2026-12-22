@@ -10,6 +10,7 @@ import {
 } from "./model-provider";
 import {
   isModelReadFailureMessage,
+  ownerAnalysisPending,
   ownerPriceSources,
 } from "./owner-setup";
 import { isUsablePriceItem } from "./price-book-parse";
@@ -196,6 +197,39 @@ function appendUniqueAssistantMessages(
 export async function generatePriceBookFromSources(): Promise<ClarifyResult> {
   const current = await readStore();
   const clarification = current.priceBookClarification ?? [];
+  if (ownerAnalysisPending(current)) {
+    return {
+      store: current,
+      warnings: [],
+      confident: false,
+      questions: [],
+    };
+  }
+
+  const ownerSources = ownerPriceSources(current.priceBookSources);
+  const alreadyRead =
+    ownerSources.length > 0 &&
+    ownerSources.every((source) => source.items.some(isUsablePriceItem)) &&
+    !current.priceBookClarificationPending;
+  if (alreadyRead) {
+    const store = await updateStore(() =>
+      applyConfidentBook(current, current.priceBookSources, true),
+    );
+    return {
+      store,
+      warnings: [],
+      confident: true,
+      questions: [],
+    };
+  }
+
+  await updateStore(() => ({
+    ...current,
+    priceBookSources: current.priceBookSources.map((source) =>
+      source.kind === "sample" ? source : { ...source, analysisPending: true },
+    ),
+  }));
+
   const analyzed = await reanalyzeOwnerSources(current, clarification);
 
   const stillPending = analyzed.sources.some((source) => source.analysisPending);

@@ -1,5 +1,8 @@
-import { NextResponse } from "next/server";
-import { isModelQuotaError } from "@/lib/model-provider";
+import { after, NextResponse } from "next/server";
+import {
+  isModelQuotaError,
+  PRICE_BOOK_HOST_RESPONSE_MS,
+} from "@/lib/model-provider";
 import { ownerFilesReady, ownerSetupState } from "@/lib/owner-setup";
 import {
   clarificationState,
@@ -128,10 +131,39 @@ async function handleSetupPost(request: Request, viewerSub: string) {
     }
 
     try {
-      const result = await generatePriceBookFromSources();
+      const job = generatePriceBookFromSources();
+      const outcome = await Promise.race([
+        job.then((result) => ({ pending: false as const, result })),
+        new Promise<{ pending: true }>((resolve) => {
+          setTimeout(
+            () => resolve({ pending: true }),
+            PRICE_BOOK_HOST_RESPONSE_MS,
+          );
+        }),
+      ]);
+      if (outcome.pending) {
+        after(() => job.then(() => undefined).catch(() => undefined));
+        const store = await readStore();
+        const setupAfter = ownerSetupState(store);
+        return NextResponse.json({
+          setup: setupAfter,
+          items: store.priceBook,
+          source: store.priceBookSource,
+          sources: store.priceBookSources,
+          settings: store.settings,
+          warnings: [],
+          confident: false,
+          questions: [],
+          clarification: clarificationState(store),
+          analysisPending: true,
+          message: "The file was saved. AI is still reading the prices.",
+        });
+      }
+      const result = outcome.result;
       const store = result.store;
+      const setupAfter = ownerSetupState(store);
       return NextResponse.json({
-        setup: ownerSetupState(store),
+        setup: setupAfter,
         items: store.priceBook,
         source: store.priceBookSource,
         sources: store.priceBookSources,
@@ -140,6 +172,10 @@ async function handleSetupPost(request: Request, viewerSub: string) {
         confident: result.confident,
         questions: result.questions,
         clarification: clarificationState(store),
+        analysisPending: setupAfter.analysisPending,
+        message: setupAfter.analysisPending
+          ? "The file was saved. AI is still reading the prices."
+          : undefined,
       });
     } catch (err) {
       if (isModelQuotaError(err)) {

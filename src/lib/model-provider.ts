@@ -201,6 +201,8 @@ export const PRICE_BOOK_ROUTE_BUDGET_MS = 50000;
 /** Follow-up model read after the file is already saved. */
 export const PRICE_BOOK_ANALYZE_BUDGET_MS = 50000;
 export const PRICE_BOOK_ANALYZE_GEMINI_TIMEOUT_MS = 45000;
+/** Return JSON before the published host gateway gives up on the request. */
+export const PRICE_BOOK_HOST_RESPONSE_MS = 8000;
 
 export async function generateGeminiText(opts: {
   prompt: string;

@@ -13,6 +13,7 @@ import { DEFAULT_SETTINGS } from "@/lib/seed";
 import { readApiJson } from "@/lib/read-api-json";
 import { sameOriginWriteHeaders } from "@/lib/same-origin-write";
 import type { PriceItem } from "@/lib/types";
+import { waitForPriceRead } from "@/lib/wait-for-price-read";
 
 const STEPS: { id: Exclude<OwnerSetupStep, "generate">; title: string }[] = [
   { id: "files", title: "Pricing source files" },
@@ -148,6 +149,8 @@ export function OwnerSetup({
       items?: PriceItem[];
       clarification?: PriceBookClarificationState;
       confident?: boolean;
+      analysisPending?: boolean;
+      message?: string;
     }>(response, "Could not save that step.");
     if (!response.ok || !data.setup) {
       throw new Error(data.error || "Could not save that step.");
@@ -176,7 +179,14 @@ export function OwnerSetup({
     setGenerating(true);
     setError(null);
     try {
-      const data = await postSetup({ action: "generate" });
+      let data = await postSetup({ action: "generate" });
+      if (data.analysisPending || data.setup?.analysisPending) {
+        const finished = await waitForPriceRead(data);
+        if (finished.setup) setSetup(finished.setup);
+        if (finished.items) setItems(finished.items);
+        if (finished.clarification) setClarification(finished.clarification);
+        data = await postSetup({ action: "generate" });
+      }
       setItems(data.items ?? []);
       if (data.setup?.analysisPending) {
         setError(
@@ -266,13 +276,11 @@ export function OwnerSetup({
     if (data.setup) setSetup(data.setup);
     if (data.items) setItems(data.items);
     if (data.clarification) setClarification(data.clarification);
-    if (data.analysisPending || data.setup?.analysisPending) {
-      throw new Error(
-        data.message ||
-          "The file was saved. AI is still reading the prices. Try again.",
-      );
-    }
-    return data.setup;
+    const finished = await waitForPriceRead(data);
+    if (finished.setup) setSetup(finished.setup);
+    if (finished.items) setItems(finished.items);
+    if (finished.clarification) setClarification(finished.clarification);
+    return finished.setup ?? data.setup;
   }
 
   async function refreshSetup() {
