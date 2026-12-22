@@ -234,6 +234,22 @@ function isTimeoutError(err: unknown): boolean {
   );
 }
 
+function isHighDemandError(err: unknown): boolean {
+  if (!(err instanceof Error) || isModelQuotaError(err)) return false;
+  const text = err.message.toLowerCase();
+  return (
+    text.includes("gemini error 503") ||
+    text.includes("high demand") ||
+    text.includes("unavailable")
+  );
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 function modelFailureMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "The model call failed.";
   const detail = isTimeoutError(err)
@@ -364,6 +380,9 @@ async function analyzePriceBookWithGemini(
   });
 }
 
+const HIGH_DEMAND_RETRIES = 3;
+const HIGH_DEMAND_WAIT_MS = 1500;
+
 async function readPriceBookWithModel(
   text: string,
   clarification: PriceBookClarificationMessage[],
@@ -375,12 +394,33 @@ async function readPriceBookWithModel(
       ? analyzePriceBookWithGemini(text, clarification, timeoutMs)
       : analyzePriceBookWithOpenAI(text, clarification, timeoutMs);
   };
-  try {
-    return await read();
-  } catch (err) {
-    if (isModelQuotaError(err) || !isTimeoutError(err)) throw err;
-    if (deadline - Date.now() < 10000) throw err;
-    return await read();
+
+  let timeoutRetried = false;
+  let highDemandRetries = 0;
+
+  while (true) {
+    try {
+      return await read();
+    } catch (err) {
+      if (isModelQuotaError(err)) throw err;
+
+      if (isTimeoutError(err) && !timeoutRetried && deadline - Date.now() >= 10000) {
+        timeoutRetried = true;
+        continue;
+      }
+
+      if (
+        isHighDemandError(err) &&
+        highDemandRetries < HIGH_DEMAND_RETRIES &&
+        deadline - Date.now() > HIGH_DEMAND_WAIT_MS + 3000
+      ) {
+        highDemandRetries += 1;
+        await wait(HIGH_DEMAND_WAIT_MS);
+        continue;
+      }
+
+      throw err;
+    }
   }
 }
 
