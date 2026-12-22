@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminViewControl } from "@/components/AdminViewControl";
 import { PersonaAvatar } from "@/components/PersonaAvatar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -21,13 +22,7 @@ export default function HomePage() {
           can check the result.
         </p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <Link
-            href="/admin"
-            className="btn btn-primary w-full gap-2 sm:w-auto"
-          >
-            <PersonaAvatar persona="admin" active size="md" />
-            Admin view
-          </Link>
+          <AdminViewControl active size="md" fullWidth />
           <Link
             href="/quote"
             className="btn btn-outline w-full gap-2 sm:w-auto"

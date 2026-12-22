@@ -1,22 +1,14 @@
 import Link from "next/link";
+import { AdminViewControl } from "@/components/AdminViewControl";
 import { PersonaAvatar, type PersonaKind } from "@/components/PersonaAvatar";
 
 export function PersonaSwitch({ current }: { current: PersonaKind }) {
   return (
-    <div className="join" role="group" aria-label="View">
-      <Link
-        href="/admin"
-        className={`btn btn-sm join-item gap-2 pl-1.5 ${
-          current === "admin" ? "btn-primary" : "btn-ghost"
-        }`}
-        aria-current={current === "admin" ? "page" : undefined}
-      >
-        <PersonaAvatar persona="admin" active={current === "admin"} />
-        Admin view
-      </Link>
+    <div className="flex items-start gap-1" role="group" aria-label="View">
+      <AdminViewControl active={current === "admin"} />
       <Link
         href="/quote"
-        className={`btn btn-sm join-item gap-2 pl-1.5 ${
+        className={`btn btn-sm gap-2 pl-1.5 ${
           current === "customer" ? "btn-primary" : "btn-ghost"
         }`}
         aria-current={current === "customer" ? "page" : undefined}
