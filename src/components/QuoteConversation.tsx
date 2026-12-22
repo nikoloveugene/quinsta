@@ -40,13 +40,8 @@ export function QuoteConversation({
     });
   }, [messages, status, quote, loading]);
 
-  async function pasteJobExample() {
-    try {
-      const text = await navigator.clipboard.readText();
-      setDraft(text.trim() || EXAMPLE_JOB_DETAILS);
-    } catch {
-      setDraft(EXAMPLE_JOB_DETAILS);
-    }
+  function pasteJobExample() {
+    setDraft(EXAMPLE_JOB_DETAILS);
   }
 
   async function postTurn(nextMessages: ConversationMessage[], extra?: object) {
@@ -216,7 +211,7 @@ export function QuoteConversation({
             <button
               type="button"
               className="btn btn-ghost btn-xs absolute bottom-2 right-2 text-base-content/70"
-              onClick={() => void pasteJobExample()}
+              onClick={pasteJobExample}
             >
               Paste example
             </button>
